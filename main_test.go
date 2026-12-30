@@ -70,6 +70,18 @@ func TestVersionRequestedFalseForOtherArgs(t *testing.T) {
 	}
 }
 
+func TestInstallSkillsRequestedRecognizesArg(t *testing.T) {
+	if !installSkillsRequested([]string{"install-skills"}) {
+		t.Fatal("expected install-skills to be recognized")
+	}
+}
+
+func TestInstallSkillsRequestedFalseForOtherArgs(t *testing.T) {
+	if installSkillsRequested(nil) || installSkillsRequested([]string{"--version"}) {
+		t.Fatal("expected unrelated args to not match")
+	}
+}
+
 var errTestProvider = fmtErrorf("boom")
 
 func fmtErrorf(msg string) error {
