@@ -21,6 +21,8 @@ const (
 	modeFilter
 	modeBrowse
 	modeForkName
+	modeHandoverPick
+	modeHandoverPrompt
 )
 
 type focusPane int
@@ -56,6 +58,12 @@ type Model struct {
 	browseCurrent string
 	browseEntries []string
 	browseCursor  int
+
+	handoverEntries     []string
+	handoverCursor      int
+	handoverPicked      string
+	handoverPromptInput textinput.Model
+	handoverPromptErr   string
 }
 
 func columns() []table.Column {
@@ -106,6 +114,8 @@ func New(sessions []session.Session, providers map[string]session.Provider, tras
 	m.filterInput.Prompt = "Filter: "
 	m.forkNameInput = textinput.New()
 	m.forkNameInput.Prompt = "Name: "
+	m.handoverPromptInput = textinput.New()
+	m.handoverPromptInput.Prompt = "Prompt: "
 	m.preview = viewport.New(80, 6)
 	m.refreshPreview()
 	return m
@@ -133,6 +143,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.updateBrowseMode(keyMsg)
 	case modeForkName:
 		return m.updateForkNameMode(keyMsg)
+	case modeHandoverPick:
+		return m.updateHandoverPickMode(keyMsg)
+	case modeHandoverPrompt:
+		return m.updateHandoverPromptMode(keyMsg)
 	default:
 		return m.updateNormalMode(keyMsg)
 	}
@@ -358,6 +372,12 @@ func (m Model) View() string {
 	}
 	if m.mode == modeForkName {
 		return m.forkNameView()
+	}
+	if m.mode == modeHandoverPick {
+		return m.handoverPickView()
+	}
+	if m.mode == modeHandoverPrompt {
+		return m.handoverPromptView()
 	}
 
 	view := m.table.View() + "\n" + m.preview.View()

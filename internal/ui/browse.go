@@ -73,6 +73,8 @@ func (m Model) updateBrowseMode(keyMsg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "enter":
 		m.pendingResume = &resume.Plan{Argv: []string{"claude"}, Dir: m.browseCurrent}
 		return m, tea.Quit
+	case "H":
+		return m.beginHandover()
 	}
 	return m, nil
 }
@@ -90,7 +92,7 @@ func (m Model) browseView() string {
 		}
 		fmt.Fprintf(&b, "%s%s\n", cursor, name)
 	}
-	b.WriteString("\nenter: launch here   h/l: up/down a level   j/k: move   esc: cancel\n")
+	b.WriteString("\nenter: launch here   H: new session with handover   h/l: up/down a level   j/k: move   esc: cancel\n")
 	if m.err != "" {
 		b.WriteString("\n" + m.err)
 	}
