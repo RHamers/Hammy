@@ -14,4 +14,27 @@ if git_exclude=$(git rev-parse --git-path info/exclude 2>/dev/null); then
   fi
   grep -qxF "$line" "$git_exclude" 2>/dev/null || printf '%s\n' "$line" >> "$git_exclude"
 fi
-echo "$dir/$session_id.md"
+basename="$session_id"
+session_json="${HOME:-}/.claude/sessions/${CLAUDE_PID:-}.json"
+if [ -n "${CLAUDE_PID:-}" ] && [ -f "$session_json" ]; then
+  json_field() { # $1=field name, string value
+    grep -o "\"$1\"[[:space:]]*:[[:space:]]*\"[^\"]*\"" "$session_json" | head -n1 \
+      | sed -E "s/^\"$1\"[[:space:]]*:[[:space:]]*\"//; s/\"\$//"
+  }
+  json_num_field() { # $1=field name, numeric value
+    grep -o "\"$1\"[[:space:]]*:[[:space:]]*[0-9][0-9]*" "$session_json" | head -n1 \
+      | sed -E "s/^\"$1\"[[:space:]]*:[[:space:]]*//"
+  }
+  name=$(json_field name)
+  name_source=$(json_field nameSource)
+  started_at=$(json_num_field startedAt)
+  if [ "$name_source" = "user" ] && [ -n "$name" ] && [ -n "$started_at" ]; then
+    slug=$(printf '%s' "$name" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//')
+    secs=$((started_at / 1000))
+    when=$(date -u -d "@$secs" +%Y%m%dT%H%M%SZ 2>/dev/null || date -u -r "$secs" +%Y%m%dT%H%M%SZ 2>/dev/null || true)
+    if [ -n "$slug" ] && [ -n "$when" ]; then
+      basename="${slug}-${when}"
+    fi
+  fi
+fi
+echo "$dir/$basename.md"

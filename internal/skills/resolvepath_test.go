@@ -18,16 +18,13 @@ var scriptPath = func() string {
 	return abs
 }()
 
-// runResolvePath runs resolve-path.sh in dir with the given session id set,
-// fails the test on a non-zero exit, and returns the trimmed stdout path.
-func runResolvePath(t *testing.T, dir, sessionID string) string {
+// runResolvePathFull runs resolve-path.sh in dir with exactly the given
+// environment (PATH is added automatically), and returns trimmed stdout.
+func runResolvePathFull(t *testing.T, dir string, env []string) string {
 	t.Helper()
 	cmd := exec.Command("bash", scriptPath)
 	cmd.Dir = dir
-	cmd.Env = []string{
-		"PATH=" + os.Getenv("PATH"),
-		"CLAUDE_CODE_SESSION_ID=" + sessionID,
-	}
+	cmd.Env = append([]string{"PATH=" + os.Getenv("PATH")}, env...)
 	out, err := cmd.Output()
 	if err != nil {
 		if ee, ok := err.(*exec.ExitError); ok {
@@ -36,6 +33,94 @@ func runResolvePath(t *testing.T, dir, sessionID string) string {
 		t.Fatalf("resolve-path.sh failed: %v", err)
 	}
 	return strings.TrimSpace(string(out))
+}
+
+// writeSessionJSON writes a fake ~/.claude/sessions/<pid>.json under a
+// fake $HOME in home, for resolve-path.sh to read.
+func writeSessionJSON(t *testing.T, home, pid, body string) {
+	t.Helper()
+	dir := filepath.Join(home, ".claude", "sessions")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, pid+".json"), []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// runResolvePath runs resolve-path.sh in dir with the given session id set,
+// fails the test on a non-zero exit, and returns the trimmed stdout path.
+func runResolvePath(t *testing.T, dir, sessionID string) string {
+	t.Helper()
+	return runResolvePathFull(t, dir, []string{"CLAUDE_CODE_SESSION_ID=" + sessionID})
+}
+
+func TestResolvePathUsesNameSlugWhenSessionWasRenamed(t *testing.T) {
+	dir := t.TempDir()
+	home := t.TempDir()
+	writeSessionJSON(t, home, "4242", `{"name":"handover-picker-test","nameSource":"user","startedAt":1798644074590}`)
+	out := runResolvePathFull(t, dir, []string{
+		"HOME=" + home,
+		"CLAUDE_PID=4242",
+		"CLAUDE_CODE_SESSION_ID=sess1",
+	})
+	if !strings.HasPrefix(out, ".claudenator/handovers/handover-picker-test-") || !strings.HasSuffix(out, ".md") {
+		t.Fatalf("got %q", out)
+	}
+	if strings.Contains(out, "sess1") {
+		t.Fatalf("expected session id not to appear in renamed-session filename, got %q", out)
+	}
+}
+
+func TestResolvePathIsStableAcrossRepeatedCallsSameSession(t *testing.T) {
+	dir := t.TempDir()
+	home := t.TempDir()
+	writeSessionJSON(t, home, "4242", `{"name":"handover-picker-test","nameSource":"user","startedAt":1798644074590}`)
+	env := []string{"HOME=" + home, "CLAUDE_PID=4242", "CLAUDE_CODE_SESSION_ID=sess1"}
+	out1 := runResolvePathFull(t, dir, env)
+	out2 := runResolvePathFull(t, dir, env)
+	if out1 != out2 {
+		t.Fatalf("expected same filename on repeated calls, got %q then %q", out1, out2)
+	}
+}
+
+func TestResolvePathFallsBackToIdWhenNameSourceIsNotUser(t *testing.T) {
+	dir := t.TempDir()
+	home := t.TempDir()
+	writeSessionJSON(t, home, "4242", `{"name":"Some Default Title","nameSource":"default","startedAt":1798644074590}`)
+	out := runResolvePathFull(t, dir, []string{"HOME=" + home, "CLAUDE_PID=4242", "CLAUDE_CODE_SESSION_ID=sess1"})
+	if out != ".claudenator/handovers/sess1.md" {
+		t.Fatalf("got %q", out)
+	}
+}
+
+func TestResolvePathFallsBackToIdWhenSessionJSONMissing(t *testing.T) {
+	dir := t.TempDir()
+	home := t.TempDir() // no .claude/sessions/4242.json written
+	out := runResolvePathFull(t, dir, []string{"HOME=" + home, "CLAUDE_PID=4242", "CLAUDE_CODE_SESSION_ID=sess1"})
+	if out != ".claudenator/handovers/sess1.md" {
+		t.Fatalf("got %q", out)
+	}
+}
+
+func TestResolvePathFallsBackToIdWhenNameSlugifiesToNothing(t *testing.T) {
+	dir := t.TempDir()
+	home := t.TempDir()
+	writeSessionJSON(t, home, "4242", `{"name":"!!!","nameSource":"user","startedAt":1798644074590}`)
+	out := runResolvePathFull(t, dir, []string{"HOME=" + home, "CLAUDE_PID=4242", "CLAUDE_CODE_SESSION_ID=sess1"})
+	if out != ".claudenator/handovers/sess1.md" {
+		t.Fatalf("got %q", out)
+	}
+}
+
+func TestResolvePathToleratesPrettyPrintedJSON(t *testing.T) {
+	dir := t.TempDir()
+	home := t.TempDir()
+	writeSessionJSON(t, home, "4242", "{\n  \"name\": \"handover-picker-test\",\n  \"nameSource\": \"user\",\n  \"startedAt\": 1798644074590\n}\n")
+	out := runResolvePathFull(t, dir, []string{"HOME=" + home, "CLAUDE_PID=4242", "CLAUDE_CODE_SESSION_ID=sess1"})
+	if !strings.HasPrefix(out, ".claudenator/handovers/handover-picker-test-") {
+		t.Fatalf("got %q", out)
+	}
 }
 
 // runGit runs a git command in dir, failing the test on error.

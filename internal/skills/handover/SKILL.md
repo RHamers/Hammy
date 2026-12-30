@@ -11,8 +11,7 @@ session, do the following:
 1. Run `resolve-path.sh` (in this skill's directory). It prints the exact
    file path to write the handover to, creating
    `.claudenator/handovers/` and the git exclude entry as needed. The path
-   printed looks like `.claudenator/handovers/<session-id>.md`, relative to
-   the current working directory.
+   printed looks like `.claudenator/handovers/<session-id>.md` — or, if you've renamed the session, `.claudenator/handovers/<name>-<started-at>.md` — relative to the current working directory.
 
 2. Write a concise markdown summary to that exact path with the Write tool.
    Write it for a future session that has no other context — the same
