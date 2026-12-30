@@ -64,7 +64,7 @@ func TestResolvePathUsesNameSlugWhenSessionWasRenamed(t *testing.T) {
 		"CLAUDE_PID=4242",
 		"CLAUDE_CODE_SESSION_ID=sess1",
 	})
-	want := ".claudenator/handovers/handover-picker-test-20261230T152114Z.md"
+	want := ".claudenator/handovers/handover-picker-test-2026_12_30_15_21_14.md"
 	if out != want {
 		t.Fatalf("got %q, want %q", out, want)
 	}
@@ -203,7 +203,7 @@ func TestResolvePathSlugifiesAwkwardNames(t *testing.T) {
 				home := t.TempDir()
 				writeSessionJSON(t, home, "4242", `{"sessionId":"sess1","name":"`+tt.jsonName+`","nameSource":"user","startedAt":1798644074590}`)
 				out := runResolvePathFull(t, dir, []string{"HOME=" + home, "CLAUDE_PID=4242", "CLAUDE_CODE_SESSION_ID=sess1", "LC_ALL=" + locale})
-				want := ".claudenator/handovers/" + tt.wantSlug + "-20261230T152114Z.md"
+				want := ".claudenator/handovers/" + tt.wantSlug + "-2026_12_30_15_21_14.md"
 				if out != want {
 					t.Fatalf("got %q, want %q", out, want)
 				}

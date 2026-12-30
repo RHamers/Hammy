@@ -36,7 +36,7 @@ if [ -n "${CLAUDE_PID:-}" ] && [ -f "$session_json" ]; then
     slug=$(printf '%s' "$name" | LC_ALL=C tr '[:upper:]' '[:lower:]' \
       | LC_ALL=C sed -E 's/[^a-z0-9]+/-/g; s/^-+//' | cut -c1-60 | sed -E 's/-+$//')
     secs=$((started_at / 1000))
-    when=$(date -u -d "@$secs" +%Y%m%dT%H%M%SZ 2>/dev/null || date -u -r "$secs" +%Y%m%dT%H%M%SZ 2>/dev/null || true)
+    when=$(date -u -d "@$secs" +%Y_%m_%d_%H_%M_%S 2>/dev/null || date -u -r "$secs" +%Y_%m_%d_%H_%M_%S 2>/dev/null || true)
     if [ -n "$slug" ] && [ -n "$when" ]; then
       basename="${slug}-${when}"
     fi
