@@ -113,6 +113,36 @@ func TestResolvePathFallsBackToIdWhenNameSlugifiesToNothing(t *testing.T) {
 	}
 }
 
+func TestResolvePathFallsBackToIdWhenNameMissing(t *testing.T) {
+	dir := t.TempDir()
+	home := t.TempDir()
+	writeSessionJSON(t, home, "4242", `{"nameSource":"user","startedAt":1798644074590}`)
+	out := runResolvePathFull(t, dir, []string{"HOME=" + home, "CLAUDE_PID=4242", "CLAUDE_CODE_SESSION_ID=sess1"})
+	if out != ".claudenator/handovers/sess1.md" {
+		t.Fatalf("got %q", out)
+	}
+}
+
+func TestResolvePathFallsBackToIdWhenStartedAtMissing(t *testing.T) {
+	dir := t.TempDir()
+	home := t.TempDir()
+	writeSessionJSON(t, home, "4242", `{"name":"handover-picker-test","nameSource":"user"}`)
+	out := runResolvePathFull(t, dir, []string{"HOME=" + home, "CLAUDE_PID=4242", "CLAUDE_CODE_SESSION_ID=sess1"})
+	if out != ".claudenator/handovers/sess1.md" {
+		t.Fatalf("got %q", out)
+	}
+}
+
+func TestResolvePathFallsBackToIdWhenSessionJSONHasNoHandoverFields(t *testing.T) {
+	dir := t.TempDir()
+	home := t.TempDir()
+	writeSessionJSON(t, home, "4242", `{"pid":4242,"cwd":"/home/user/project"}`)
+	out := runResolvePathFull(t, dir, []string{"HOME=" + home, "CLAUDE_PID=4242", "CLAUDE_CODE_SESSION_ID=sess1"})
+	if out != ".claudenator/handovers/sess1.md" {
+		t.Fatalf("got %q", out)
+	}
+}
+
 func TestResolvePathToleratesPrettyPrintedJSON(t *testing.T) {
 	dir := t.TempDir()
 	home := t.TempDir()

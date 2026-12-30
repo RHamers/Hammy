@@ -19,11 +19,11 @@ session_json="${HOME:-}/.claude/sessions/${CLAUDE_PID:-}.json"
 if [ -n "${CLAUDE_PID:-}" ] && [ -f "$session_json" ]; then
   json_field() { # $1=field name, string value
     grep -o "\"$1\"[[:space:]]*:[[:space:]]*\"[^\"]*\"" "$session_json" | head -n1 \
-      | sed -E "s/^\"$1\"[[:space:]]*:[[:space:]]*\"//; s/\"\$//"
+      | sed -E "s/^\"$1\"[[:space:]]*:[[:space:]]*\"//; s/\"\$//" || true
   }
   json_num_field() { # $1=field name, numeric value
     grep -o "\"$1\"[[:space:]]*:[[:space:]]*[0-9][0-9]*" "$session_json" | head -n1 \
-      | sed -E "s/^\"$1\"[[:space:]]*:[[:space:]]*//"
+      | sed -E "s/^\"$1\"[[:space:]]*:[[:space:]]*//" || true
   }
   name=$(json_field name)
   name_source=$(json_field nameSource)
