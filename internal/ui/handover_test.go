@@ -1,0 +1,236 @@
+package ui
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	tea "github.com/charmbracelet/bubbletea"
+)
+
+// mustWriteHandoverFile creates dir/.claudenator/handovers/name containing
+// placeholder content, for tests that need a handover file present.
+func mustWriteHandoverFile(t *testing.T, dir, name string) {
+	t.Helper()
+	handoversDir := filepath.Join(dir, ".claudenator", "handovers")
+	if err := os.MkdirAll(handoversDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(handoversDir, name), []byte("# handover\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// enterHandoverPromptMode presses 'H' on a model whose browseCurrent has no
+// handover files, landing directly in modeHandoverPrompt.
+func enterHandoverPromptMode(m Model) (Model, tea.Cmd) {
+	updated, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'H'}})
+	return updated.(Model), cmd
+}
+
+func TestHKeyWithNoHandoverFilesGoesStraightToPrompt(t *testing.T) {
+	m, _ := newBrowseTestModel(t) // no .claudenator/handovers present
+	m = pressRune(m, 'n')
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'H'}})
+	m = updated.(Model)
+	if m.mode != modeHandoverPrompt {
+		t.Fatalf("expected modeHandoverPrompt, got %v", m.mode)
+	}
+	if m.handoverPicked != "" {
+		t.Fatalf("expected no file picked, got %q", m.handoverPicked)
+	}
+}
+
+func TestHKeyWithHandoverFilesEntersPickMode(t *testing.T) {
+	m, root := newBrowseTestModel(t)
+	mustWriteHandoverFile(t, root, "abc123.md")
+	m = pressRune(m, 'n')
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'H'}})
+	m = updated.(Model)
+	if m.mode != modeHandoverPick {
+		t.Fatalf("expected modeHandoverPick, got %v", m.mode)
+	}
+	if len(m.handoverEntries) != 1 {
+		t.Fatalf("expected 1 entry, got %v", m.handoverEntries)
+	}
+}
+
+func TestEscInHandoverPickModeReturnsToBrowse(t *testing.T) {
+	m, root := newBrowseTestModel(t)
+	mustWriteHandoverFile(t, root, "abc123.md")
+	m = pressRune(m, 'n')
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'H'}})
+	m = updated.(Model)
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	m = updated.(Model)
+	if m.mode != modeBrowse {
+		t.Fatalf("expected modeBrowse, got %v", m.mode)
+	}
+}
+
+func TestPlainEnterInBrowseModeIsUnaffectedByHandoverFiles(t *testing.T) {
+	// regression: existing TestEnterInBrowseModeSetsPendingResumeAndQuits
+	// behavior must hold even when handover files exist in the directory.
+	m, root := newBrowseTestModel(t)
+	mustWriteHandoverFile(t, root, "abc123.md")
+	m = pressRune(m, 'n')
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = updated.(Model)
+	plan := m.PendingResume()
+	if plan == nil || len(plan.Argv) != 1 || plan.Argv[0] != "claude" {
+		t.Fatalf("expected unchanged bare-launch argv, got %v", plan)
+	}
+}
+
+func TestComposeHandoverPromptWithNoFilePicked(t *testing.T) {
+	if got := composeHandoverPrompt("hey continue", ""); got != "hey continue" {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestComposeHandoverPromptWithFilePicked(t *testing.T) {
+	want := "hey continue - .claudenator/handovers/abc123.md"
+	if got := composeHandoverPrompt("hey continue", ".claudenator/handovers/abc123.md"); got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}
+
+func TestEnterInHandoverPromptModeSetsPendingResumeAndQuits(t *testing.T) {
+	m, root := newBrowseTestModel(t)
+	m = pressRune(m, 'n')
+	m, _ = enterHandoverPromptMode(m) // helper: press 'H' with no handover files present
+	m = pressRunes(m, "hey continue")
+	updated, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = updated.(Model)
+	if cmd == nil {
+		t.Fatal("expected tea.Quit")
+	}
+	plan := m.PendingResume()
+	if plan == nil || len(plan.Argv) != 3 || plan.Argv[1] != "--" || plan.Argv[2] != "hey continue " || plan.Dir != root {
+		t.Fatalf("unexpected plan: %+v", plan)
+	}
+}
+
+func TestHandoverLaunchArgvGuardsAgainstFlagParsingAndSubcommandMatching(t *testing.T) {
+	m, root := newBrowseTestModel(t)
+	m = pressRune(m, 'n')
+	m, _ = enterHandoverPromptMode(m)
+	m = pressRunes(m, "- continue")
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = updated.(Model)
+	plan := m.PendingResume()
+	if plan == nil {
+		t.Fatal("expected a pending resume plan")
+	}
+	if len(plan.Argv) != 3 || plan.Argv[0] != "claude" {
+		t.Fatalf("unexpected argv: %v", plan.Argv)
+	}
+	if plan.Argv[1] != "--" {
+		t.Fatalf("expected \"--\" as the second argv element, got %q", plan.Argv[1])
+	}
+	last := plan.Argv[2]
+	if !strings.HasSuffix(last, " ") {
+		t.Fatalf("expected argv value to end with a trailing space, got %q", last)
+	}
+	trimmed := strings.TrimSuffix(last, " ")
+	want := composeHandoverPrompt("- continue", m.handoverPicked)
+	if trimmed != want {
+		t.Fatalf("expected trimmed argv value %q to equal composeHandoverPrompt output %q", trimmed, want)
+	}
+	if root != m.browseCurrent {
+		t.Fatalf("sanity check failed: browseCurrent changed")
+	}
+}
+
+func TestHandoverEndToEndWithPickedFileProducesGuardedArgv(t *testing.T) {
+	m, root := newBrowseTestModel(t)
+	mustWriteHandoverFile(t, root, "abc123.md")
+	m = pressRune(m, 'n')
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'H'}})
+	m = updated.(Model)
+	if m.mode != modeHandoverPick {
+		t.Fatalf("expected modeHandoverPick, got %v", m.mode)
+	}
+	// Move the cursor down from "(none)" (index 0) onto the handover file
+	// entry (index 1).
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'j'}})
+	m = updated.(Model)
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = updated.(Model)
+	if m.mode != modeHandoverPrompt {
+		t.Fatalf("expected modeHandoverPrompt, got %v", m.mode)
+	}
+	picked := m.handoverPicked
+	m = pressRunes(m, "hey continue")
+	updated, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = updated.(Model)
+	if cmd == nil {
+		t.Fatal("expected tea.Quit")
+	}
+	plan := m.PendingResume()
+	if plan == nil {
+		t.Fatal("expected a pending resume plan")
+	}
+	if len(plan.Argv) != 3 || plan.Argv[0] != "claude" || plan.Argv[1] != "--" {
+		t.Fatalf("unexpected argv: %v", plan.Argv)
+	}
+	want := composeHandoverPrompt("hey continue", picked) + " "
+	if plan.Argv[2] != want {
+		t.Fatalf("expected argv[2] %q, got %q", want, plan.Argv[2])
+	}
+	if plan.Dir != root {
+		t.Fatalf("expected Dir %q, got %q", root, plan.Dir)
+	}
+}
+
+func TestEmptyPromptShowsRequiredError(t *testing.T) {
+	m, _ := newBrowseTestModel(t)
+	m = pressRune(m, 'n')
+	m, _ = enterHandoverPromptMode(m)
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = updated.(Model)
+	if m.handoverPromptErr == "" {
+		t.Fatal("expected a required-prompt error")
+	}
+}
+
+func TestEscInHandoverPromptModeReturnsToBrowse(t *testing.T) {
+	m, _ := newBrowseTestModel(t)
+	m = pressRune(m, 'n')
+	m, _ = enterHandoverPromptMode(m)
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	m = updated.(Model)
+	if m.mode != modeBrowse {
+		t.Fatalf("expected modeBrowse, got %v", m.mode)
+	}
+}
+
+// TestBatchedKeystrokesStillPickASpecificHandoverFile is a regression test:
+// when terminal input arrives fast enough, bubbletea can deliver several
+// keystrokes as a single KeyMsg (Type: KeyRunes, Runes: []rune{'H','j','j'})
+// instead of one KeyMsg per key. Reproduced live via a pty-driven claudenator
+// run where pressing H, j, j, enter in quick succession landed as one batched
+// KeyMsg string "Hjj" that matched no switch case and was silently dropped,
+// so the handover file picker never advanced past "(none)".
+func TestBatchedKeystrokesStillPickASpecificHandoverFile(t *testing.T) {
+	m, root := newBrowseTestModel(t)
+	mustWriteHandoverFile(t, root, "sessA.md")
+	mustWriteHandoverFile(t, root, "sessB.md")
+	m = pressRune(m, 'n')
+
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'H', 'j', 'j'}})
+	m = updated.(Model)
+	if m.mode != modeHandoverPick {
+		t.Fatalf("expected modeHandoverPick, got %v", m.mode)
+	}
+	if m.handoverCursor != 2 {
+		t.Fatalf("expected cursor at 2 after batched H,j,j, got %d", m.handoverCursor)
+	}
+
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = updated.(Model)
+	if m.handoverPicked == "" {
+		t.Fatal("expected a specific handover file picked, got none")
+	}
+}

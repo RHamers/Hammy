@@ -57,6 +57,9 @@ Run `claudenator --version` (or `-v`) to print the build's commit SHA
 without launching the TUI — release binaries are stamped with the commit
 they were built from.
 
+Run `claudenator install-skills` once to install the handover skill to
+`~/.claude/skills/handover/`.
+
 Resuming (or starting a new session) replaces the claudenator process with
 `claude`, inheriting the current terminal — quitting Claude Code drops you
 back into your shell, not back into claudenator.
@@ -68,7 +71,15 @@ back into your shell, not back into claudenator.
   started from.
 - `enter` launches a new `claude` session in whatever directory is currently
   being viewed.
+- `H` starts a new session seeded from a handover file. It lists any
+  `.claudenator/handovers/*.md` files in the directory being viewed; pick one
+  (or `(none)`) and type an opening line, and the session launches with that
+  line plus a reference to the file.
 - `esc` cancels back to the session list.
+
+Handover files are written by the `handover` skill to
+`.claudenator/handovers/`. That folder is excluded via `.git/info/exclude`,
+so they are never committed.
 
 ### Soft delete
 

@@ -14,6 +14,7 @@ import (
 	"github.com/RHamers/claudenator/internal/procscan"
 	"github.com/RHamers/claudenator/internal/session"
 	"github.com/RHamers/claudenator/internal/session/claudecode"
+	"github.com/RHamers/claudenator/internal/skills"
 	"github.com/RHamers/claudenator/internal/trash"
 	"github.com/RHamers/claudenator/internal/ui"
 )
@@ -26,6 +27,12 @@ var version = "dev"
 // of launching the TUI.
 func versionRequested(args []string) bool {
 	return len(args) > 0 && (args[0] == "--version" || args[0] == "-v")
+}
+
+// installSkillsRequested reports whether args asks to install the embedded
+// Claude Code skills instead of launching the TUI.
+func installSkillsRequested(args []string) bool {
+	return len(args) > 0 && args[0] == "install-skills"
 }
 
 func buildProviders(home string) (map[string]session.Provider, trash.Store) {
@@ -64,6 +71,16 @@ func main() {
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
+	}
+
+	if installSkillsRequested(os.Args[1:]) {
+		skillsDir := filepath.Join(home, ".claude", "skills")
+		if err := skills.Install(skillsDir); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		fmt.Println("installed skills to", skillsDir)
+		return
 	}
 
 	launchDir, err := os.Getwd()

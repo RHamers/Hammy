@@ -223,18 +223,24 @@ func TestInstallSkillsRequestedFalseForOtherArgs(t *testing.T) {
 
 ---
 
-### Task 4: Browse-mode `H` key — list and pick a handover file
+### Task 4: Browse-mode `H` key — pick a handover file, compose a prompt, and launch
+
+*(Originally split into two tasks; merged during the pre-flight scan — the
+picker's empty-list path calls directly into the prompt mode, so the two
+can't compile or pass tests as separate gates. See ledger.)*
 
 **Files:**
 - Create: `internal/ui/handover.go`
 - Create: `internal/ui/handover_test.go`
-- Modify: `internal/ui/model.go` (new `mode` const, new `Model` fields)
+- Modify: `internal/ui/model.go` (new `mode` consts, new `Model` fields, `textinput` init in `New()`)
 
 **Interfaces:**
-- Consumes: `handover.List(dir string) ([]string, error)` (Task 1).
-- Produces: `modeHandoverPick` mode const; `Model.handoverEntries []string`, `Model.handoverCursor int`; `(m Model) beginHandover() (tea.Model, tea.Cmd)`; `(m Model) updateHandoverPickMode(keyMsg tea.KeyMsg) (tea.Model, tea.Cmd)`; `(m Model) handoverPickView() string`. `beginHandover` is wired into `updateBrowseMode`'s switch under `case "H":`.
+- Consumes: `handover.List(dir string) ([]string, error)` (Task 1); `Model.browseCurrent` (existing).
+- Produces: `modeHandoverPick` and `modeHandoverPrompt` mode consts; `Model.handoverEntries []string`, `Model.handoverCursor int`, `Model.handoverPicked string`, `Model.handoverPromptInput textinput.Model`, `Model.handoverPromptErr string`; `(m Model) beginHandover() (tea.Model, tea.Cmd)`; `(m Model) updateHandoverPickMode(keyMsg tea.KeyMsg) (tea.Model, tea.Cmd)`; `(m Model) handoverPickView() string`; `(m Model) beginHandoverPrompt(picked string) (tea.Model, tea.Cmd)`; `(m Model) updateHandoverPromptMode(keyMsg tea.KeyMsg) (tea.Model, tea.Cmd)`; `(m Model) handoverPromptView() string`; `composeHandoverPrompt(typed, picked string) string`. `beginHandover` is wired into `updateBrowseMode`'s switch under `case "H": return m.beginHandover()`.
 
-Behavior: `beginHandover` calls `handover.List(m.browseCurrent)`. If it returns no entries, skip straight to the prompt step (Task 5's `beginHandoverPrompt`, called with `picked: ""`) rather than showing an empty picker. If it returns entries, enter `modeHandoverPick` with cursor 0 meaning "(none)" and entries 1..n meaning `handoverEntries[cursor-1]`; `j`/`k` move the cursor, `enter` calls `beginHandoverPrompt` with the picked path (or `""` for "(none)"), `esc`/`q`/`ctrl+c` return to `modeBrowse`/quit as the other browse-mode keys already do.
+Behavior: `beginHandover` calls `handover.List(m.browseCurrent)`. If it returns no entries, skip straight to `beginHandoverPrompt("")` rather than showing an empty picker. If it returns entries, enter `modeHandoverPick` with cursor 0 meaning "(none)" and entries 1..n meaning `handoverEntries[cursor-1]`; `j`/`k` move the cursor, `enter` calls `beginHandoverPrompt` with the picked path (or `""` for "(none)"), `esc`/`q`/`ctrl+c` return to `modeBrowse`/quit as the other browse-mode keys already do.
+
+`composeHandoverPrompt` trims `typed`; if `picked == ""` returns the trimmed text alone, else returns `typed + " - " + picked`. Enter in `modeHandoverPrompt`: if the trimmed input is empty, set `handoverPromptErr = "prompt is required"` and stay; otherwise set `m.pendingResume = &resume.Plan{Argv: []string{"claude", composeHandoverPrompt(...)}, Dir: m.browseCurrent}` and `tea.Quit` — mirroring `forkname.go`'s `updateForkNameMode` shape. `esc` in `modeHandoverPrompt` returns to `modeBrowse`, clearing the input and error (mirrors `beginFork`/`updateForkNameMode`'s esc handling).
 
 - [ ] **Step 1: Write failing tests**
 
@@ -262,8 +268,9 @@ func TestEscInHandoverPickModeReturnsToBrowse(t *testing.T) {
     m, root := newBrowseTestModel(t)
     mustWriteHandoverFile(t, root, "abc123.md")
     m = pressRune(m, 'n')
-    m, _ = pressKeyType(m, 'H', tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'H'}})
-    updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+    updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'H'}})
+    m = updated.(Model)
+    updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
     m = updated.(Model)
     if m.mode != modeBrowse { t.Fatalf("expected modeBrowse, got %v", m.mode) }
 }
@@ -284,28 +291,6 @@ func TestPlainEnterInBrowseModeIsUnaffectedByHandoverFiles(t *testing.T) {
 ```
 
 (`mustWriteHandoverFile(t, dir, name)` is a small test helper added in `handover_test.go` that `os.MkdirAll`s `.claudenator/handovers` under `dir` and writes `name` into it.)
-
-- [ ] **Step 2: Run tests, verify they fail**
-- [ ] **Step 3: Implement** `modeHandoverPick` in `model.go` (const + `handoverEntries`/`handoverCursor` fields), and `beginHandover`/`updateHandoverPickMode`/`handoverPickView` in `handover.go`, following `browse.go`'s existing structure (`beginBrowse`/`updateBrowseMode`/`browseView`) for style. Wire `case "H": return m.beginHandover()` into `updateBrowseMode`'s switch (next to the existing `case "enter":`), matching how `updateNormalMode` already delegates to `beginResume`/`beginBrowse`. Wire `modeHandoverPick` into `Model.View()`'s dispatch.
-- [ ] **Step 4: Run tests, verify they pass**
-- [ ] **Step 5: Commit** (`feat: list and pick a handover file with H in the new-session browser`)
-
----
-
-### Task 5: Handover prompt mode — compose and launch
-
-**Files:**
-- Modify: `internal/ui/handover.go`
-- Modify: `internal/ui/handover_test.go`
-- Modify: `internal/ui/model.go` (new `mode` const, new `Model` fields, `textinput` init in `New()`)
-
-**Interfaces:**
-- Consumes: `Model.browseCurrent` (existing), the picked path from Task 4.
-- Produces: `modeHandoverPrompt` mode const; `Model.handoverPicked string`, `Model.handoverPromptInput textinput.Model`, `Model.handoverPromptErr string`; `(m Model) beginHandoverPrompt(picked string) (tea.Model, tea.Cmd)`; `(m Model) updateHandoverPromptMode(keyMsg tea.KeyMsg) (tea.Model, tea.Cmd)`; `(m Model) handoverPromptView() string`; `composeHandoverPrompt(typed, picked string) string`.
-
-Behavior: `composeHandoverPrompt` trims `typed`; if `picked == ""` returns the trimmed text alone, else returns `typed + " - " + picked`. Enter in `modeHandoverPrompt`: if the trimmed input is empty, set `handoverPromptErr = "prompt is required"` and stay; otherwise set `m.pendingResume = &resume.Plan{Argv: []string{"claude", composeHandoverPrompt(...)}, Dir: m.browseCurrent}` and `tea.Quit` — mirroring `forkname.go`'s `updateForkNameMode` shape. `esc` returns to `modeBrowse`, clearing the input and error (mirrors `beginFork`/`updateForkNameMode`'s esc handling).
-
-- [ ] **Step 1: Write failing tests**
 
 ```go
 func TestComposeHandoverPromptWithNoFilePicked(t *testing.T) {
@@ -354,14 +339,16 @@ func TestEscInHandoverPromptModeReturnsToBrowse(t *testing.T) {
 }
 ```
 
+(`enterHandoverPromptMode(m)` is another small test helper in `handover_test.go`: presses `n` then `H` on a model whose `browseCurrent` has no handover files, landing directly in `modeHandoverPrompt`, and returns the updated `Model` plus the `tea.Cmd`.)
+
 - [ ] **Step 2: Run tests, verify they fail**
-- [ ] **Step 3: Implement** `modeHandoverPrompt` (const + fields) in `model.go`, initialize `handoverPromptInput := textinput.New(); handoverPromptInput.Prompt = "Prompt: "` in `New()` alongside `filterInput`/`forkNameInput`. Implement `beginHandoverPrompt`, `updateHandoverPromptMode`, `handoverPromptView`, `composeHandoverPrompt` in `handover.go`, following `forkname.go`'s shape. Wire `modeHandoverPrompt` into `Model.View()`'s dispatch. Update `browseView()`'s hint line to add `H: new session with handover` alongside the existing `enter: launch here` text.
+- [ ] **Step 3: Implement.** In `model.go`: add `modeHandoverPick`/`modeHandoverPrompt` consts, the five new `Model` fields, and initialize `handoverPromptInput := textinput.New(); handoverPromptInput.Prompt = "Prompt: "` in `New()` alongside `filterInput`/`forkNameInput`. In `handover.go`: implement `beginHandover`/`updateHandoverPickMode`/`handoverPickView` following `browse.go`'s structure (`beginBrowse`/`updateBrowseMode`/`browseView`), and `beginHandoverPrompt`/`updateHandoverPromptMode`/`handoverPromptView`/`composeHandoverPrompt` following `forkname.go`'s shape. Wire `case "H": return m.beginHandover()` into `updateBrowseMode`'s switch (next to the existing `case "enter":`), matching how `updateNormalMode` already delegates to `beginResume`/`beginBrowse`. Wire both new modes into `Model.View()`'s dispatch. Update `browseView()`'s hint line to add `H: new session with handover` alongside the existing `enter: launch here` text.
 - [ ] **Step 4: Run tests, verify they pass**
-- [ ] **Step 5: Commit** (`feat: compose and launch a handover-seeded new session`)
+- [ ] **Step 5: Commit** (`feat: pick a handover file and launch a seeded new session with H`)
 
 ---
 
-### Task 6: Document `install-skills` and the `H` key
+### Task 5: Document `install-skills` and the `H` key
 
 **Files:**
 - Modify: `README.md`
