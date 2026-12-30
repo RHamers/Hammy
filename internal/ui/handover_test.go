@@ -3,6 +3,7 @@ package ui
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -106,8 +107,80 @@ func TestEnterInHandoverPromptModeSetsPendingResumeAndQuits(t *testing.T) {
 		t.Fatal("expected tea.Quit")
 	}
 	plan := m.PendingResume()
-	if plan == nil || plan.Argv[1] != "hey continue" || plan.Dir != root {
+	if plan == nil || len(plan.Argv) != 3 || plan.Argv[1] != "--" || plan.Argv[2] != "hey continue " || plan.Dir != root {
 		t.Fatalf("unexpected plan: %+v", plan)
+	}
+}
+
+func TestHandoverLaunchArgvGuardsAgainstFlagParsingAndSubcommandMatching(t *testing.T) {
+	m, root := newBrowseTestModel(t)
+	m = pressRune(m, 'n')
+	m, _ = enterHandoverPromptMode(m)
+	m = pressRunes(m, "- continue")
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = updated.(Model)
+	plan := m.PendingResume()
+	if plan == nil {
+		t.Fatal("expected a pending resume plan")
+	}
+	if len(plan.Argv) != 3 || plan.Argv[0] != "claude" {
+		t.Fatalf("unexpected argv: %v", plan.Argv)
+	}
+	if plan.Argv[1] != "--" {
+		t.Fatalf("expected \"--\" as the second argv element, got %q", plan.Argv[1])
+	}
+	last := plan.Argv[2]
+	if !strings.HasSuffix(last, " ") {
+		t.Fatalf("expected argv value to end with a trailing space, got %q", last)
+	}
+	trimmed := strings.TrimSuffix(last, " ")
+	want := composeHandoverPrompt("- continue", m.handoverPicked)
+	if trimmed != want {
+		t.Fatalf("expected trimmed argv value %q to equal composeHandoverPrompt output %q", trimmed, want)
+	}
+	if root != m.browseCurrent {
+		t.Fatalf("sanity check failed: browseCurrent changed")
+	}
+}
+
+func TestHandoverEndToEndWithPickedFileProducesGuardedArgv(t *testing.T) {
+	m, root := newBrowseTestModel(t)
+	mustWriteHandoverFile(t, root, "abc123.md")
+	m = pressRune(m, 'n')
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'H'}})
+	m = updated.(Model)
+	if m.mode != modeHandoverPick {
+		t.Fatalf("expected modeHandoverPick, got %v", m.mode)
+	}
+	// Move the cursor down from "(none)" (index 0) onto the handover file
+	// entry (index 1).
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'j'}})
+	m = updated.(Model)
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = updated.(Model)
+	if m.mode != modeHandoverPrompt {
+		t.Fatalf("expected modeHandoverPrompt, got %v", m.mode)
+	}
+	picked := m.handoverPicked
+	m = pressRunes(m, "hey continue")
+	updated, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = updated.(Model)
+	if cmd == nil {
+		t.Fatal("expected tea.Quit")
+	}
+	plan := m.PendingResume()
+	if plan == nil {
+		t.Fatal("expected a pending resume plan")
+	}
+	if len(plan.Argv) != 3 || plan.Argv[0] != "claude" || plan.Argv[1] != "--" {
+		t.Fatalf("unexpected argv: %v", plan.Argv)
+	}
+	want := composeHandoverPrompt("hey continue", picked) + " "
+	if plan.Argv[2] != want {
+		t.Fatalf("expected argv[2] %q, got %q", want, plan.Argv[2])
+	}
+	if plan.Dir != root {
+		t.Fatalf("expected Dir %q, got %q", root, plan.Dir)
 	}
 }
 

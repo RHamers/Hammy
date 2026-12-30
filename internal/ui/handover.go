@@ -105,7 +105,13 @@ func (m Model) updateHandoverPromptMode(keyMsg tea.KeyMsg) (tea.Model, tea.Cmd) 
 			return m, nil
 		}
 		m.pendingResume = &resume.Plan{
-			Argv: []string{"claude", composeHandoverPrompt(typed, m.handoverPicked)},
+			// "--" stops a leading "-" in the prompt from being parsed as
+			// a claude CLI flag. The trailing space on the prompt ensures
+			// the argv value can never be byte-identical to a registered
+			// claude subcommand name (e.g. "mcp", "update"), which "--"
+			// alone does not prevent; a trailing space is invisible to
+			// Claude reading it as a chat message.
+			Argv: []string{"claude", "--", composeHandoverPrompt(typed, m.handoverPicked) + " "},
 			Dir:  m.browseCurrent,
 		}
 		return m, tea.Quit

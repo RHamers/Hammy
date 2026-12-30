@@ -95,6 +95,69 @@ func TestResolvePathPathIsUniquePerSessionID(t *testing.T) {
 	}
 }
 
+func TestResolvePathPreservesExcludeFileWithNoTrailingNewline(t *testing.T) {
+	dir := t.TempDir()
+	runGit(t, dir, "init")
+	excludePath := filepath.Join(dir, ".git", "info", "exclude")
+	if err := os.WriteFile(excludePath, []byte("secret.env"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runResolvePath(t, dir, "sess1")
+	excludeContent, err := os.ReadFile(excludePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "secret.env\n.claudenator/\n"
+	if string(excludeContent) != want {
+		t.Fatalf("expected %q, got %q", want, excludeContent)
+	}
+}
+
+func TestResolvePathSucceedsWhenGitInfoDirMissing(t *testing.T) {
+	dir := t.TempDir()
+	runGit(t, dir, "init")
+	if err := os.RemoveAll(filepath.Join(dir, ".git", "info")); err != nil {
+		t.Fatal(err)
+	}
+	out := runResolvePath(t, dir, "sess1")
+	if out != ".claudenator/handovers/sess1.md" {
+		t.Fatalf("got %q", out)
+	}
+	excludeContent, err := os.ReadFile(filepath.Join(dir, ".git", "info", "exclude"))
+	if err != nil {
+		t.Fatalf("expected exclude file to be created: %v", err)
+	}
+	if strings.TrimSpace(string(excludeContent)) != ".claudenator/" {
+		t.Fatalf("expected exclude entry, got %q", excludeContent)
+	}
+}
+
+func TestResolvePathUsesRepoRootEvenFromSubdirectory(t *testing.T) {
+	dir := t.TempDir()
+	runGit(t, dir, "init")
+	sub := filepath.Join(dir, "sub", "nested")
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	out := runResolvePath(t, sub, "sess1")
+	if out != ".claudenator/handovers/sess1.md" {
+		t.Fatalf("got %q", out)
+	}
+	if info, err := os.Stat(filepath.Join(dir, ".claudenator", "handovers")); err != nil || !info.IsDir() {
+		t.Fatalf("expected handovers dir at repo root, err=%v", err)
+	}
+	if _, err := os.Stat(filepath.Join(sub, ".claudenator")); err == nil {
+		t.Fatal("did not expect .claudenator inside the subdirectory")
+	}
+	excludeContent, err := os.ReadFile(filepath.Join(dir, ".git", "info", "exclude"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(excludeContent), ".claudenator/") {
+		t.Fatal("expected exclude entry at repo root")
+	}
+}
+
 func TestResolvePathWorksFromInsideAWorktree(t *testing.T) {
 	main := t.TempDir()
 	runGit(t, main, "init")
