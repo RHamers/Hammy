@@ -58,24 +58,22 @@ func runResolvePath(t *testing.T, dir, sessionID string) string {
 func TestResolvePathUsesNameSlugWhenSessionWasRenamed(t *testing.T) {
 	dir := t.TempDir()
 	home := t.TempDir()
-	writeSessionJSON(t, home, "4242", `{"name":"handover-picker-test","nameSource":"user","startedAt":1798644074590}`)
+	writeSessionJSON(t, home, "4242", `{"sessionId":"sess1","name":"handover-picker-test","nameSource":"user","startedAt":1798644074590}`)
 	out := runResolvePathFull(t, dir, []string{
 		"HOME=" + home,
 		"CLAUDE_PID=4242",
 		"CLAUDE_CODE_SESSION_ID=sess1",
 	})
-	if !strings.HasPrefix(out, ".claudenator/handovers/handover-picker-test-") || !strings.HasSuffix(out, ".md") {
-		t.Fatalf("got %q", out)
-	}
-	if strings.Contains(out, "sess1") {
-		t.Fatalf("expected session id not to appear in renamed-session filename, got %q", out)
+	want := ".claudenator/handovers/handover-picker-test-20261230T152114Z.md"
+	if out != want {
+		t.Fatalf("got %q, want %q", out, want)
 	}
 }
 
 func TestResolvePathIsStableAcrossRepeatedCallsSameSession(t *testing.T) {
 	dir := t.TempDir()
 	home := t.TempDir()
-	writeSessionJSON(t, home, "4242", `{"name":"handover-picker-test","nameSource":"user","startedAt":1798644074590}`)
+	writeSessionJSON(t, home, "4242", `{"sessionId":"sess1","name":"handover-picker-test","nameSource":"user","startedAt":1798644074590}`)
 	env := []string{"HOME=" + home, "CLAUDE_PID=4242", "CLAUDE_CODE_SESSION_ID=sess1"}
 	out1 := runResolvePathFull(t, dir, env)
 	out2 := runResolvePathFull(t, dir, env)
@@ -146,10 +144,74 @@ func TestResolvePathFallsBackToIdWhenSessionJSONHasNoHandoverFields(t *testing.T
 func TestResolvePathToleratesPrettyPrintedJSON(t *testing.T) {
 	dir := t.TempDir()
 	home := t.TempDir()
-	writeSessionJSON(t, home, "4242", "{\n  \"name\": \"handover-picker-test\",\n  \"nameSource\": \"user\",\n  \"startedAt\": 1798644074590\n}\n")
+	writeSessionJSON(t, home, "4242", "{\n  \"sessionId\": \"sess1\",\n  \"name\": \"handover-picker-test\",\n  \"nameSource\": \"user\",\n  \"startedAt\": 1798644074590\n}\n")
 	out := runResolvePathFull(t, dir, []string{"HOME=" + home, "CLAUDE_PID=4242", "CLAUDE_CODE_SESSION_ID=sess1"})
 	if !strings.HasPrefix(out, ".claudenator/handovers/handover-picker-test-") {
 		t.Fatalf("got %q", out)
+	}
+}
+
+func TestResolvePathFallsBackToIdWhenSessionJSONBelongsToAnotherSession(t *testing.T) {
+	dir := t.TempDir()
+	home := t.TempDir()
+	writeSessionJSON(t, home, "4242", `{"sessionId":"some-other-session","name":"handover-picker-test","nameSource":"user","startedAt":1798644074590}`)
+	out := runResolvePathFull(t, dir, []string{"HOME=" + home, "CLAUDE_PID=4242", "CLAUDE_CODE_SESSION_ID=sess1"})
+	if out != ".claudenator/handovers/sess1.md" {
+		t.Fatalf("got %q", out)
+	}
+}
+
+// The session id matches in every case here, so each fallback is caused by
+// the field under test rather than by the session id check.
+func TestResolvePathFallsBackToIdForOwnSessionWithUnusableFields(t *testing.T) {
+	tests := map[string]string{
+		"name source not user": `{"sessionId":"sess1","name":"Some Default Title","nameSource":"default","startedAt":1798644074590}`,
+		"empty slug":           `{"sessionId":"sess1","name":"!!!","nameSource":"user","startedAt":1798644074590}`,
+		"name missing":         `{"sessionId":"sess1","nameSource":"user","startedAt":1798644074590}`,
+		"startedAt missing":    `{"sessionId":"sess1","name":"handover-picker-test","nameSource":"user"}`,
+		"only session id":      `{"sessionId":"sess1","pid":4242}`,
+	}
+	for label, body := range tests {
+		t.Run(label, func(t *testing.T) {
+			dir := t.TempDir()
+			home := t.TempDir()
+			writeSessionJSON(t, home, "4242", body)
+			out := runResolvePathFull(t, dir, []string{"HOME=" + home, "CLAUDE_PID=4242", "CLAUDE_CODE_SESSION_ID=sess1"})
+			if out != ".claudenator/handovers/sess1.md" {
+				t.Fatalf("got %q", out)
+			}
+		})
+	}
+}
+
+func TestResolvePathSlugifiesAwkwardNames(t *testing.T) {
+	tests := []struct {
+		label, jsonName, wantSlug string
+	}{
+		{"long name is truncated", strings.Repeat("a", 300), strings.Repeat("a", 60)},
+		{"truncation leaves no trailing dash", strings.Repeat("a", 59) + " " + strings.Repeat("b", 200), strings.Repeat("a", 59)},
+		{"escaped quotes", `fix \"login\" bug`, "fix-login-bug"},
+		{"leading escaped quote", `\"login\" bug`, "login-bug"},
+		{"non-ASCII", "Überprüfung café", "berpr-fung-caf"},
+	}
+	for _, tt := range tests {
+		// An unavailable locale makes the tools fall back to C, so the
+		// UTF-8 case is only a stronger check where C.UTF-8 exists.
+		for _, locale := range []string{"C", "C.UTF-8", "en_US.UTF-8"} {
+			t.Run(tt.label+"/"+locale, func(t *testing.T) {
+				dir := t.TempDir()
+				home := t.TempDir()
+				writeSessionJSON(t, home, "4242", `{"sessionId":"sess1","name":"`+tt.jsonName+`","nameSource":"user","startedAt":1798644074590}`)
+				out := runResolvePathFull(t, dir, []string{"HOME=" + home, "CLAUDE_PID=4242", "CLAUDE_CODE_SESSION_ID=sess1", "LC_ALL=" + locale})
+				want := ".claudenator/handovers/" + tt.wantSlug + "-20261230T152114Z.md"
+				if out != want {
+					t.Fatalf("got %q, want %q", out, want)
+				}
+				if err := os.WriteFile(filepath.Join(dir, out), nil, 0o644); err != nil {
+					t.Fatalf("resolved path is not writable: %v", err)
+				}
+			})
+		}
 	}
 }
 

@@ -17,19 +17,24 @@ fi
 basename="$session_id"
 session_json="${HOME:-}/.claude/sessions/${CLAUDE_PID:-}.json"
 if [ -n "${CLAUDE_PID:-}" ] && [ -f "$session_json" ]; then
-  json_field() { # $1=field name, string value
-    grep -o "\"$1\"[[:space:]]*:[[:space:]]*\"[^\"]*\"" "$session_json" | head -n1 \
+  json_field() { # $1=field name, string value (JSON escapes left as-is)
+    grep -oE "\"$1\"[[:space:]]*:[[:space:]]*"'"([^"\\]|\\.)*"' "$session_json" | head -n1 \
       | sed -E "s/^\"$1\"[[:space:]]*:[[:space:]]*\"//; s/\"\$//" || true
   }
   json_num_field() { # $1=field name, numeric value
     grep -o "\"$1\"[[:space:]]*:[[:space:]]*[0-9][0-9]*" "$session_json" | head -n1 \
       | sed -E "s/^\"$1\"[[:space:]]*:[[:space:]]*//" || true
   }
+  json_session_id=$(json_field sessionId)
   name=$(json_field name)
   name_source=$(json_field nameSource)
   started_at=$(json_num_field startedAt)
-  if [ "$name_source" = "user" ] && [ -n "$name" ] && [ -n "$started_at" ]; then
-    slug=$(printf '%s' "$name" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//')
+  # A reused PID can leave another session's file here; only trust our own.
+  if [ "$json_session_id" = "$session_id" ] && [ "$name_source" = "user" ] && [ -n "$name" ] && [ -n "$started_at" ]; then
+    # LC_ALL=C keeps the slug ASCII-only on any host; the length cap keeps
+    # the filename well under filesystem limits.
+    slug=$(printf '%s' "$name" | LC_ALL=C tr '[:upper:]' '[:lower:]' \
+      | LC_ALL=C sed -E 's/[^a-z0-9]+/-/g; s/^-+//' | cut -c1-60 | sed -E 's/-+$//')
     secs=$((started_at / 1000))
     when=$(date -u -d "@$secs" +%Y%m%dT%H%M%SZ 2>/dev/null || date -u -r "$secs" +%Y%m%dT%H%M%SZ 2>/dev/null || true)
     if [ -n "$slug" ] && [ -n "$when" ]; then

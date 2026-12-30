@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"reflect"
 	"sort"
 
 	"github.com/charmbracelet/bubbles/table"
@@ -136,27 +137,72 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if !ok {
 		return m, nil
 	}
-	// When keys arrive fast enough (e.g. a quick H, then j/k, then enter to
-	// pick a handover file), bubbletea can batch them into a single KeyMsg
-	// of type KeyRunes carrying multiple runes rather than delivering one
-	// KeyMsg per key. Every mode's key handling switches on the message's
-	// single-key string, so an unsplit batch matches no case and is
-	// silently dropped. Split it into one KeyMsg per rune and dispatch
-	// each in turn so a fast sequence behaves the same as a slow one.
-	if keyMsg.Type == tea.KeyRunes && len(keyMsg.Runes) > 1 {
-		model := m
-		var cmd tea.Cmd
-		for _, r := range keyMsg.Runes {
-			var next tea.Model
-			next, cmd = model.dispatchKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
-			model = next.(Model)
-			if cmd != nil {
-				return model, cmd
-			}
-		}
-		return model, nil
+	if keyMsg.Type != tea.KeyRunes || keyMsg.Alt {
+		// Special and alt-modified keys always arrive one per message.
+		return m.dispatchKey(keyMsg)
 	}
-	return m.dispatchKey(keyMsg)
+	if m.mode.isTextInput() {
+		return m.insertRunes(keyMsg.Runes)
+	}
+	if keyMsg.Paste {
+		// Clipboard text is never a deliberate sequence of commands.
+		return m, nil
+	}
+	return m.replayRunes(keyMsg.Runes)
+}
+
+// isTextInput reports whether the mode feeds typed runes to a text input
+// rather than treating them as commands.
+func (md mode) isTextInput() bool {
+	switch md {
+	case modeFilter, modeForkName, modeHandoverPrompt:
+		return true
+	default:
+		return false
+	}
+}
+
+// insertRunes hands runes to the current text-input mode as one message.
+// They are always marked as pasted: textinput matches key bindings on the
+// message's string form, so an unmarked batch spelling a key name (e.g.
+// "left") would move the cursor instead of being inserted.
+func (m Model) insertRunes(runes []rune) (tea.Model, tea.Cmd) {
+	return m.dispatchKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: runes, Paste: true})
+}
+
+// replayRunes dispatches runes to the current command mode one key at a
+// time. When keys arrive fast enough (e.g. a quick H, then j/k to pick a
+// handover file), bubbletea can batch them into a single KeyMsg, which would
+// match no case in the modes' single-key switches and be silently dropped.
+func (m Model) replayRunes(runes []rune) (tea.Model, tea.Cmd) {
+	var cmds []tea.Cmd
+	for i, r := range runes {
+		hadConfirm := m.confirm != nil
+		next, cmd := m.dispatchKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+		m = next.(Model)
+		cmds = append(cmds, cmd)
+		if isQuit(cmd) {
+			break
+		}
+		if !hadConfirm && m.confirm != nil {
+			// The rest was typed before this prompt was ever shown, so
+			// it must not be allowed to answer it.
+			break
+		}
+		if rest := runes[i+1:]; len(rest) > 0 && m.mode.isTextInput() {
+			next, cmd = m.insertRunes(rest)
+			m = next.(Model)
+			cmds = append(cmds, cmd)
+			break
+		}
+	}
+	return m, tea.Batch(cmds...)
+}
+
+// isQuit reports whether cmd is tea.Quit, without running it (a tea.Cmd may
+// block or have side effects).
+func isQuit(cmd tea.Cmd) bool {
+	return cmd != nil && reflect.ValueOf(cmd).Pointer() == reflect.ValueOf(tea.Quit).Pointer()
 }
 
 func (m Model) dispatchKey(keyMsg tea.KeyMsg) (tea.Model, tea.Cmd) {

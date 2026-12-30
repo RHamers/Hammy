@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -181,4 +182,118 @@ func TestNavigationOnEmptyListDoesNotPanic(t *testing.T) {
 	m = pressRune(m, 'j')
 	m = pressRune(m, 'k')
 	_ = m.selected() // must not panic
+}
+
+// sendRunes delivers s as one multi-rune KeyMsg, the way bubbletea reports
+// fast typing (paste false) or a bracketed clipboard paste (paste true).
+func sendRunes(m Model, s string, paste bool) (Model, tea.Cmd) {
+	updated, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(s), Paste: paste})
+	return updated.(Model), cmd
+}
+
+func TestMultiRuneInputReachesTextInputsIntact(t *testing.T) {
+	modes := []struct {
+		name  string
+		enter func(t *testing.T) Model
+		value func(Model) string
+	}{
+		{
+			name:  "filter",
+			enter: func(t *testing.T) Model { return pressRune(newTestModel(), '/') },
+			value: func(m Model) string { return m.filterInput.Value() },
+		},
+		{
+			name: "fork name",
+			enter: func(t *testing.T) Model {
+				m, _, _ := newDeleteTestModel(t)
+				return pressRune(m, 'F')
+			},
+			value: func(m Model) string { return m.forkNameInput.Value() },
+		},
+		{
+			name: "handover prompt",
+			enter: func(t *testing.T) Model {
+				m, _ := newBrowseTestModel(t)
+				m, _ = enterHandoverPromptMode(pressRune(m, 'n'))
+				return m
+			},
+			value: func(m Model) string { return m.handoverPromptInput.Value() },
+		},
+	}
+	// "left" is also the name of a key the text input binds to cursor
+	// movement; typed as runes it must still land as text.
+	for _, text := range []string{"hello", "left"} {
+		for _, paste := range []bool{false, true} {
+			for _, mode := range modes {
+				t.Run(fmt.Sprintf("%s/%s/paste=%v", mode.name, text, paste), func(t *testing.T) {
+					m, _ := sendRunes(mode.enter(t), text, paste)
+					if got := mode.value(m); got != text {
+						t.Fatalf("expected input %q, got %q", text, got)
+					}
+				})
+			}
+		}
+	}
+}
+
+func TestBatchEnteringTextModeForwardsRemainingRunes(t *testing.T) {
+	m, _ := sendRunes(newTestModel(), "j/hello", false)
+	if m.mode != modeFilter {
+		t.Fatalf("expected modeFilter, got %v", m.mode)
+	}
+	if got := m.filterInput.Value(); got != "hello" {
+		t.Fatalf("expected filter %q, got %q", "hello", got)
+	}
+}
+
+func TestBatchedDYDoesNotBypassDeleteConfirm(t *testing.T) {
+	m, _, _ := newDeleteTestModel(t)
+	before := len(m.all)
+	m, _ = sendRunes(m, "dy", false)
+	if len(m.all) != before {
+		t.Fatal("batched dy deleted a session without a visible confirmation")
+	}
+	if m.confirm == nil || m.confirm.kind != confirmDelete {
+		t.Fatalf("expected delete confirm to still be showing, got %+v", m.confirm)
+	}
+	// Once the prompt has been shown, a separate y still confirms.
+	m = pressRune(m, 'y')
+	if len(m.all) != before-1 {
+		t.Fatal("expected a separate y to confirm the delete")
+	}
+}
+
+func TestPasteIsIgnoredInNormalMode(t *testing.T) {
+	// A single pasted rune must be ignored as well as a longer paste.
+	for _, text := range []string{"dy", "d", "q"} {
+		m, _, _ := newDeleteTestModel(t)
+		before := len(m.all)
+		m, cmd := sendRunes(m, text, true)
+		if len(m.all) != before || m.confirm != nil || cmd != nil {
+			t.Fatalf("paste %q acted as commands: sessions %d -> %d, confirm %+v", text, before, len(m.all), m.confirm)
+		}
+	}
+}
+
+func TestPasteDoesNotAnswerOpenDeleteConfirm(t *testing.T) {
+	m, _, _ := newDeleteTestModel(t)
+	before := len(m.all)
+	m = pressRune(m, 'd')
+	m, _ = sendRunes(m, "y", true)
+	if len(m.all) != before || m.confirm == nil {
+		t.Fatal("pasted y answered the delete confirm")
+	}
+}
+
+func TestBatchStopsAtQuit(t *testing.T) {
+	m, cmd := sendRunes(newTestModel(), "jqk", false)
+	if cmd == nil {
+		t.Fatal("expected tea.Quit")
+	}
+	if _, ok := cmd().(tea.QuitMsg); !ok {
+		t.Fatal("expected tea.Quit")
+	}
+	if m.table.Cursor() != 1 {
+		t.Fatalf("expected keys after q to be discarded, cursor at %d", m.table.Cursor())
+	}
 }
