@@ -205,3 +205,32 @@ func TestEscInHandoverPromptModeReturnsToBrowse(t *testing.T) {
 		t.Fatalf("expected modeBrowse, got %v", m.mode)
 	}
 }
+
+// TestBatchedKeystrokesStillPickASpecificHandoverFile is a regression test:
+// when terminal input arrives fast enough, bubbletea can deliver several
+// keystrokes as a single KeyMsg (Type: KeyRunes, Runes: []rune{'H','j','j'})
+// instead of one KeyMsg per key. Reproduced live via a pty-driven claudenator
+// run where pressing H, j, j, enter in quick succession landed as one batched
+// KeyMsg string "Hjj" that matched no switch case and was silently dropped,
+// so the handover file picker never advanced past "(none)".
+func TestBatchedKeystrokesStillPickASpecificHandoverFile(t *testing.T) {
+	m, root := newBrowseTestModel(t)
+	mustWriteHandoverFile(t, root, "sessA.md")
+	mustWriteHandoverFile(t, root, "sessB.md")
+	m = pressRune(m, 'n')
+
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'H', 'j', 'j'}})
+	m = updated.(Model)
+	if m.mode != modeHandoverPick {
+		t.Fatalf("expected modeHandoverPick, got %v", m.mode)
+	}
+	if m.handoverCursor != 2 {
+		t.Fatalf("expected cursor at 2 after batched H,j,j, got %d", m.handoverCursor)
+	}
+
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = updated.(Model)
+	if m.handoverPicked == "" {
+		t.Fatal("expected a specific handover file picked, got none")
+	}
+}

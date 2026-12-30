@@ -136,6 +136,30 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if !ok {
 		return m, nil
 	}
+	// When keys arrive fast enough (e.g. a quick H, then j/k, then enter to
+	// pick a handover file), bubbletea can batch them into a single KeyMsg
+	// of type KeyRunes carrying multiple runes rather than delivering one
+	// KeyMsg per key. Every mode's key handling switches on the message's
+	// single-key string, so an unsplit batch matches no case and is
+	// silently dropped. Split it into one KeyMsg per rune and dispatch
+	// each in turn so a fast sequence behaves the same as a slow one.
+	if keyMsg.Type == tea.KeyRunes && len(keyMsg.Runes) > 1 {
+		model := m
+		var cmd tea.Cmd
+		for _, r := range keyMsg.Runes {
+			var next tea.Model
+			next, cmd = model.dispatchKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+			model = next.(Model)
+			if cmd != nil {
+				return model, cmd
+			}
+		}
+		return model, nil
+	}
+	return m.dispatchKey(keyMsg)
+}
+
+func (m Model) dispatchKey(keyMsg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch m.mode {
 	case modeFilter:
 		return m.updateFilterMode(keyMsg)
