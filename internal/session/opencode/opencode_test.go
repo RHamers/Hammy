@@ -15,9 +15,9 @@ import (
 
 type fixtureSession struct {
 	id, directory, title string
-	timeUpdated           int64
-	timeArchived          *int64
-	parentID              *string
+	timeUpdated          int64
+	timeArchived         *int64
+	parentID             *string
 }
 
 type fixtureMessage struct {
