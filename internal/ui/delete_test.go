@@ -34,8 +34,8 @@ func newDeleteTestModel(t *testing.T) (Model, string, string) {
 	}
 
 	providers := map[string]session.Provider{claudecode.ProviderName: provider}
-	findRunning := func(string) (int, bool) { return 0, false }
-	m := New(sessions, providers, trashStore, findRunning, "/tmp")
+	findRunning := func(session.Session) (int, bool) { return 0, false }
+	m := New(sessions, providers, findRunning, "/tmp")
 	return m, sessionPath, trashDir
 }
 
@@ -96,7 +96,7 @@ func TestDeleteConfirmEscDoesNothing(t *testing.T) {
 
 func TestDeleteBlockedWhenSessionRunning(t *testing.T) {
 	m, sessionPath, _ := newDeleteTestModel(t)
-	m.findRunning = func(id string) (int, bool) { return 4242, true }
+	m.findRunning = func(session.Session) (int, bool) { return 4242, true }
 
 	m = pressRune(m, 'd')
 
@@ -131,7 +131,7 @@ func TestUndoRestoresDeletedSession(t *testing.T) {
 
 func TestUnrelatedKeyClearsStaleError(t *testing.T) {
 	m, _, _ := newDeleteTestModel(t)
-	m.findRunning = func(id string) (int, bool) { return 4242, true }
+	m.findRunning = func(session.Session) (int, bool) { return 4242, true }
 
 	m = pressRune(m, 'd') // blocked delete, sets m.err
 	if m.err == "" {

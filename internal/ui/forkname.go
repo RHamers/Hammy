@@ -44,7 +44,7 @@ func (m Model) updateForkNameMode(keyMsg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		provider := m.providers[m.forkTarget.Provider]
-		plan, err := resume.Prepare(m.forkTarget, provider, m.findRunningSession, true, name)
+		plan, err := resume.Prepare(m.forkTarget, provider, m.findRunning, true, name)
 		if err != nil {
 			m.mode = modeNormal
 			m.err = err.Error()

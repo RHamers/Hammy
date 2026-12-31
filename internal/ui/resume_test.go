@@ -7,7 +7,6 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/RHamers/claudenator/internal/session"
-	"github.com/RHamers/claudenator/internal/trash"
 )
 
 type stubProvider struct{}
@@ -26,18 +25,18 @@ func (stubProvider) ResumeArgv(s session.Session, fork bool, name string) []stri
 func (stubProvider) Delete(s session.Session) error                     { return nil }
 func (stubProvider) Restore(s session.Session) (session.Session, error) { return s, nil }
 
-func newResumeTestModel(t *testing.T, findRunning func(string) (int, bool)) Model {
+func newResumeTestModel(t *testing.T, findRunning func(session.Session) (int, bool)) Model {
 	t.Helper()
 	dir := t.TempDir()
 	sessions := []session.Session{
 		{ID: "abc", Provider: "stub", Dir: dir, Branch: "main"},
 	}
 	providers := map[string]session.Provider{"stub": stubProvider{}}
-	return New(sessions, providers, trash.Store{}, findRunning, dir)
+	return New(sessions, providers, findRunning, dir)
 }
 
 func TestEnterNoConflictSetsPendingResumeAndQuits(t *testing.T) {
-	m := newResumeTestModel(t, func(string) (int, bool) { return 0, false })
+	m := newResumeTestModel(t, func(session.Session) (int, bool) { return 0, false })
 
 	updated, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	m = updated.(Model)
@@ -51,7 +50,7 @@ func TestEnterNoConflictSetsPendingResumeAndQuits(t *testing.T) {
 }
 
 func TestEnterConflictOpensConfirm(t *testing.T) {
-	m := newResumeTestModel(t, func(string) (int, bool) { return 555, true })
+	m := newResumeTestModel(t, func(session.Session) (int, bool) { return 555, true })
 
 	m2, _ := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	m = m2.(Model)
@@ -65,7 +64,7 @@ func TestEnterConflictOpensConfirm(t *testing.T) {
 }
 
 func TestEnterConflictYConfirmsResume(t *testing.T) {
-	m := newResumeTestModel(t, func(string) (int, bool) { return 555, true })
+	m := newResumeTestModel(t, func(session.Session) (int, bool) { return 555, true })
 	m2, _ := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	m = m2.(Model)
 
@@ -81,7 +80,7 @@ func TestEnterConflictYConfirmsResume(t *testing.T) {
 }
 
 func TestEnterConflictNCancelsResume(t *testing.T) {
-	m := newResumeTestModel(t, func(string) (int, bool) { return 555, true })
+	m := newResumeTestModel(t, func(session.Session) (int, bool) { return 555, true })
 	m2, _ := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	m = m2.(Model)
 
@@ -101,7 +100,7 @@ func TestEnterMissingDirShowsErrorNotQuit(t *testing.T) {
 	os.RemoveAll(missing) // ensure it really doesn't exist
 	sessions := []session.Session{{ID: "abc", Provider: "stub", Dir: missing}}
 	providers := map[string]session.Provider{"stub": stubProvider{}}
-	m := New(sessions, providers, trash.Store{}, func(string) (int, bool) { return 0, false }, "/tmp")
+	m := New(sessions, providers, func(session.Session) (int, bool) { return 0, false }, "/tmp")
 
 	m2, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	m = m2.(Model)

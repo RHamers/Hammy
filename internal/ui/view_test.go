@@ -7,15 +7,14 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/RHamers/claudenator/internal/session"
-	"github.com/RHamers/claudenator/internal/trash"
 )
 
 func TestViewIncludesPreviewContentForSelectedSession(t *testing.T) {
 	sessions := testSessions()
 	sessions[0].LastMessage = "refactor the auth middleware"
 	providers := map[string]session.Provider{}
-	findRunning := func(string) (int, bool) { return 0, false }
-	m := New(sessions, providers, trash.Store{}, findRunning, "/tmp")
+	findRunning := func(session.Session) (int, bool) { return 0, false }
+	m := New(sessions, providers, findRunning, "/tmp")
 
 	if !strings.Contains(m.View(), "refactor the auth middleware") {
 		t.Fatalf("expected View() to contain preview content, got %q", m.View())
@@ -66,7 +65,7 @@ func TestViewShowsFilterFooterInFilterMode(t *testing.T) {
 }
 
 func TestViewShowsConfirmPromptForResumeConflict(t *testing.T) {
-	m := newResumeTestModel(t, func(string) (int, bool) { return 555, true })
+	m := newResumeTestModel(t, func(session.Session) (int, bool) { return 555, true })
 
 	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	m = updated.(Model)
@@ -81,7 +80,7 @@ func TestViewShowsConfirmPromptForResumeConflict(t *testing.T) {
 }
 
 func TestViewShowsForkNamePopupTitleAndEmptyNameError(t *testing.T) {
-	m := newResumeTestModel(t, func(string) (int, bool) { return 0, false })
+	m := newResumeTestModel(t, func(session.Session) (int, bool) { return 0, false })
 	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'F'}})
 	m = updated.(Model)
 	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})

@@ -4,7 +4,6 @@ import (
 	"testing"
 
 	"github.com/RHamers/claudenator/internal/session"
-	"github.com/RHamers/claudenator/internal/trash"
 )
 
 func TestHLTogglesFocusBetweenListAndPreview(t *testing.T) {
@@ -44,8 +43,8 @@ func TestPreviewContentMatchesSelectedSessionLastMessage(t *testing.T) {
 	sessions := testSessions()
 	sessions[0].LastMessage = "refactor the auth middleware"
 	providers := map[string]session.Provider{}
-	findRunning := func(string) (int, bool) { return 0, false }
-	m := New(sessions, providers, trash.Store{}, findRunning, "/tmp")
+	findRunning := func(session.Session) (int, bool) { return 0, false }
+	m := New(sessions, providers, findRunning, "/tmp")
 
 	if m.preview.View() == "" {
 		t.Fatalf("expected non-empty preview for selected session")

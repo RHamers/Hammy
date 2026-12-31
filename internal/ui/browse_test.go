@@ -8,7 +8,6 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/RHamers/claudenator/internal/session"
-	"github.com/RHamers/claudenator/internal/trash"
 )
 
 // newBrowseTestModel builds a model rooted (for browsing purposes) at a
@@ -20,8 +19,8 @@ func newBrowseTestModel(t *testing.T) (Model, string) {
 		t.Fatal(err)
 	}
 	providers := map[string]session.Provider{}
-	findRunning := func(string) (int, bool) { return 0, false }
-	m := New(nil, providers, trash.Store{}, findRunning, root)
+	findRunning := func(session.Session) (int, bool) { return 0, false }
+	m := New(nil, providers, findRunning, root)
 	return m, root
 }
 
