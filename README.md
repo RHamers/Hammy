@@ -49,7 +49,7 @@ session found on the machine, most recently active first.
 | `gg` / `G` | Jump to top / bottom |
 | `h` / `l` | Move focus between the list and the preview pane |
 | `s` | Cycle sort column |
-| `/` or `f` | Filter (fuzzy match on dir/branch/name/first prompt/last message; exact matches rank first and a Match column shows why) |
+| `/` or `f` | Filter (fuzzy match on dir/branch/name/first prompt/last message/tool; exact matches rank first and a Match column shows why — e.g. type `opencode`, `claudecode`, `cc` or `oc` to narrow to one tool) |
 | `enter` | Resume the selected session, in its original directory |
 | `n` | Start a new session — browse down from the directory claudenator was launched in, `enter` to launch there |
 | `d` | Soft-delete the selected session (`y`/`n` to confirm) |

@@ -14,6 +14,7 @@ const (
 	matchName matchKind = iota + 1
 	matchText
 	matchPath
+	matchTool
 	matchFuzzy
 )
 
@@ -25,6 +26,8 @@ func (k matchKind) label() string {
 		return "text"
 	case matchPath:
 		return "path"
+	case matchTool:
+		return "tool"
 	case matchFuzzy:
 		return "fuzzy"
 	default:
@@ -48,6 +51,8 @@ func applyFilter(all []session.Session, query string) ([]session.Session, map[st
 			kind = matchText
 		case containsFold(s.Dir, q) || containsFold(s.Branch, q):
 			kind = matchPath
+		case containsFold(toolSearchText(s.Provider), q):
+			kind = matchTool
 		default:
 			source := s.Dir + " " + s.Branch + " " + s.Name + " " + s.FirstMessage + " " + s.LastMessage
 			if len(fuzzy.Find(query, []string{source})) > 0 {
