@@ -94,6 +94,12 @@ func rowsFor(sessions []session.Session, kinds map[string]matchKind) []table.Row
 	return rows
 }
 
+// findRunningSession adapts findRunning, which is keyed by session ID, to the
+// Session-based shape that resume.Prepare expects.
+func (m Model) findRunningSession(s session.Session) (int, bool) {
+	return m.findRunning(s.ID)
+}
+
 func New(sessions []session.Session, providers map[string]session.Provider, trashStore trash.Store, findRunning func(string) (int, bool), launchDir string) Model {
 	m := Model{
 		all:         append([]session.Session(nil), sessions...),
@@ -339,7 +345,7 @@ func (m Model) beginResume() (tea.Model, tea.Cmd) {
 		m.err = fmt.Sprintf("no provider registered for %q", sel.Provider)
 		return m, nil
 	}
-	plan, err := resume.Prepare(sel, provider, m.findRunning, false, "")
+	plan, err := resume.Prepare(sel, provider, m.findRunningSession, false, "")
 	if err != nil {
 		m.err = err.Error()
 		return m, nil
