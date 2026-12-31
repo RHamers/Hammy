@@ -373,6 +373,115 @@ func TestLiveResizeDuringHandoverPickPreservesCursorAndUpdatesWidth(t *testing.T
 	}
 }
 
+func TestHandoverPromptViewIsSingleBoxWhenNoneChosen(t *testing.T) {
+	m, _ := newBrowseTestModel(t)
+	m = pressRune(m, 'n')
+	m, _ = enterHandoverPromptMode(m) // no handover files present
+
+	view := m.handoverPromptView()
+	if strings.Contains(view, "pgup/pgdn") {
+		t.Fatalf("expected no scroll hint without a picked file, got %q", view)
+	}
+}
+
+func TestHandoverPromptViewSplitsWithPreviewWhenFilePicked(t *testing.T) {
+	m, root := newBrowseTestModel(t)
+	mustWriteHandoverFile(t, root, "abc123.md")
+	if err := os.WriteFile(filepath.Join(root, ".claudenator", "handovers", "abc123.md"), []byte("distinctive handover body text\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	m = pressRune(m, 'n')
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'H'}})
+	m = updated.(Model)
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'j'}})
+	m = updated.(Model)
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter}) // pick the file
+	m = updated.(Model)
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter}) // pick claude-code
+	m = updated.(Model)
+
+	view := m.handoverPromptView()
+	if !strings.Contains(view, "distinctive handover body text") {
+		t.Fatalf("expected the picked file's content in the view, got %q", view)
+	}
+	if !strings.Contains(view, "pgup/pgdn") {
+		t.Fatalf("expected the scroll hint with a picked file, got %q", view)
+	}
+}
+
+func TestPgDownScrollsHandoverPreviewWithoutTouchingPromptText(t *testing.T) {
+	m, root := newBrowseTestModel(t)
+	mustWriteHandoverFile(t, root, "abc123.md")
+	// Overwrite with enough separate paragraphs to overflow any reasonable
+	// pane height even after glamour re-wraps/re-flows the text — a lone
+	// "\n" between repeats would let glamour merge them into one short
+	// paragraph instead of 40+ distinct lines.
+	long := strings.Repeat("line of handover content\n\n", 60)
+	if err := os.WriteFile(filepath.Join(root, ".claudenator", "handovers", "abc123.md"), []byte(long), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	updated, _ := m.Update(tea.WindowSizeMsg{Width: 100, Height: 24}) // ensure a real size is set
+	m = updated.(Model)
+	m = pressRune(m, 'n')
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'H'}})
+	m = updated.(Model)
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'j'}})
+	m = updated.(Model)
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = updated.(Model)
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter}) // pick claude-code
+
+	m = updated.(Model)
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyPgDown})
+	m = updated.(Model)
+
+	if m.handoverPreview.YOffset == 0 {
+		t.Fatal("expected pgdown to scroll the preview past the top")
+	}
+	if m.handoverPromptInput.Value() != "" {
+		t.Fatalf("expected prompt text untouched by pgdown, got %q", m.handoverPromptInput.Value())
+	}
+}
+
+func TestPgDownOnNoFilePickedDoesNotPanicOrAffectPromptText(t *testing.T) {
+	m, _ := newBrowseTestModel(t)
+	m = pressRune(m, 'n')
+	m, _ = enterHandoverPromptMode(m)
+
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyPgDown})
+	m = updated.(Model)
+	if m.handoverPromptInput.Value() != "" {
+		t.Fatalf("expected prompt text untouched, got %q", m.handoverPromptInput.Value())
+	}
+}
+
+func TestLiveResizeDuringHandoverPromptPreservesTypedText(t *testing.T) {
+	m, root := newBrowseTestModel(t)
+	mustWriteHandoverFile(t, root, "abc123.md")
+	m = pressRune(m, 'n')
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'H'}})
+	m = updated.(Model)
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'j'}})
+	m = updated.(Model)
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = updated.(Model)
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter}) // pick claude-code
+	m = updated.(Model)
+	m = pressRunes(m, "hey")
+
+	updated, _ = m.Update(tea.WindowSizeMsg{Width: 120, Height: 45})
+	m = updated.(Model)
+
+	if m.handoverPromptInput.Value() != "hey" {
+		t.Fatalf("expected typed text preserved across resize, got %q", m.handoverPromptInput.Value())
+	}
+	_, wantPreviewWidth := handoverPromptLayout(120)
+	if m.handoverPreview.Width != wantPreviewWidth {
+		t.Fatalf("expected preview width %d after resize, got %d", wantPreviewWidth, m.handoverPreview.Width)
+	}
+	_ = root
+}
+
 func TestHandoverExplicitNoneWithFilesPresentStillReachesPrompt(t *testing.T) {
 	m, root := newBrowseTestModel(t)
 	mustWriteHandoverFile(t, root, "abc123.md")

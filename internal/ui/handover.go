@@ -74,6 +74,11 @@ func (m *Model) resizeHandoverPanes() {
 		_, previewWidth := handoverPickLayout(m.width, longestEntryLabelLen(m.handoverEntries))
 		m.handoverPreview.Width = previewWidth
 		m.handoverPreview.Height = handoverPaneHeight(m.height)
+	case modeHandoverPrompt:
+		promptWidth, previewWidth := handoverPromptLayout(m.width)
+		m.handoverPromptInput.SetWidth(promptWidth)
+		m.handoverPreview.Width = previewWidth
+		m.handoverPreview.Height = handoverPaneHeight(m.height)
 	}
 }
 
@@ -88,6 +93,11 @@ func (m *Model) refreshHandoverPreviewContent() {
 		}
 		entry := m.handoverEntries[m.handoverCursor-1]
 		m.handoverPreview.SetContent(renderMarkdown(m.handoverContents[entry], m.handoverPreview.Width))
+	case modeHandoverPrompt:
+		if m.handoverPicked == "" {
+			return
+		}
+		m.handoverPreview.SetContent(renderMarkdown(m.handoverContents[m.handoverPicked], m.handoverPreview.Width))
 	}
 }
 
@@ -148,6 +158,8 @@ func (m Model) beginHandoverPrompt(picked string) (tea.Model, tea.Cmd) {
 	m.handoverPromptInput.SetValue("")
 	m.handoverPromptInput.Focus()
 	m.mode = modeHandoverPrompt
+	m.resizeHandoverPanes()
+	m.refreshHandoverPreviewContent()
 	return m, nil
 }
 
@@ -159,6 +171,16 @@ func (m Model) updateHandoverPromptMode(keyMsg tea.KeyMsg) (tea.Model, tea.Cmd) 
 		m.mode = modeBrowse
 		m.handoverPromptInput.SetValue("")
 		m.handoverPromptErr = ""
+		return m, nil
+	case tea.KeyPgUp:
+		if m.handoverPicked != "" {
+			m.handoverPreview.PageUp()
+		}
+		return m, nil
+	case tea.KeyPgDown:
+		if m.handoverPicked != "" {
+			m.handoverPreview.PageDown()
+		}
 		return m, nil
 	case tea.KeyEnter:
 		typed := strings.TrimSpace(m.handoverPromptInput.Value())
@@ -183,12 +205,21 @@ func (m Model) updateHandoverPromptMode(keyMsg tea.KeyMsg) (tea.Model, tea.Cmd) 
 }
 
 func (m Model) handoverPromptView() string {
+	hint := "enter: confirm   esc: cancel"
+	if m.handoverPicked != "" {
+		hint += "   pgup/pgdn: scroll preview"
+	}
 	body := "New session with handover\n\nPrompt:\n" + m.handoverPromptInput.View()
 	if m.handoverPromptErr != "" {
 		body += "\n" + m.handoverPromptErr
 	}
-	body += "\n\nenter: confirm   esc: cancel"
-	return lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).Padding(0, 1).Render(body)
+	body += "\n\n" + hint
+	box := lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).Padding(0, 1).Render(body)
+	if m.handoverPicked == "" {
+		return box
+	}
+	preview := lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).Padding(0, 1).Render(m.handoverPreview.View())
+	return lipgloss.JoinHorizontal(lipgloss.Top, box, "  ", preview)
 }
 
 // composeHandoverPrompt builds the seeded first prompt for a new session
