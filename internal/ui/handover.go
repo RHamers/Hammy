@@ -29,7 +29,66 @@ func (m Model) beginHandover() (tea.Model, tea.Cmd) {
 	m.handoverEntries = entries
 	m.handoverCursor = 0
 	m.mode = modeHandoverPick
+	m.handoverContents = loadHandoverContents(m.browseCurrent, entries)
+	m.resizeHandoverPanes()
+	m.refreshHandoverPreviewContent()
 	return m, nil
+}
+
+// loadHandoverContents reads every entry's file content up front — there
+// are only ever a handful of handover files — so moving the picker's
+// cursor never touches disk. An entry whose file can no longer be read
+// (e.g. deleted between List and Read) maps to "" rather than failing the
+// whole picker.
+func loadHandoverContents(dir string, entries []string) map[string]string {
+	contents := make(map[string]string, len(entries))
+	for _, e := range entries {
+		content, err := handover.Read(dir, e)
+		if err != nil {
+			content = ""
+		}
+		contents[e] = content
+	}
+	return contents
+}
+
+// longestEntryLabelLen returns the length of the longest label
+// handoverPickView renders in its list column, "(none)" included, so the
+// list column is never narrower than its own longest row.
+func longestEntryLabelLen(entries []string) int {
+	longest := len("(none)")
+	for _, e := range entries {
+		if n := len(e); n > longest {
+			longest = n
+		}
+	}
+	return longest
+}
+
+// resizeHandoverPanes sizes the panes used by the current handover mode to
+// fit m.width/m.height. It is a no-op outside handover modes, so calling it
+// unconditionally from Update's resize handler is always safe.
+func (m *Model) resizeHandoverPanes() {
+	switch m.mode {
+	case modeHandoverPick:
+		_, previewWidth := handoverPickLayout(m.width, longestEntryLabelLen(m.handoverEntries))
+		m.handoverPreview.Width = previewWidth
+		m.handoverPreview.Height = handoverPaneHeight(m.height)
+	}
+}
+
+// refreshHandoverPreviewContent sets the preview pane's content for the
+// current handover mode. It is a no-op outside handover modes.
+func (m *Model) refreshHandoverPreviewContent() {
+	switch m.mode {
+	case modeHandoverPick:
+		if m.handoverCursor == 0 {
+			m.handoverPreview.SetContent("")
+			return
+		}
+		entry := m.handoverEntries[m.handoverCursor-1]
+		m.handoverPreview.SetContent(renderMarkdown(m.handoverContents[entry], m.handoverPreview.Width))
+	}
 }
 
 func (m Model) updateHandoverPickMode(keyMsg tea.KeyMsg) (tea.Model, tea.Cmd) {
@@ -55,28 +114,29 @@ func (m Model) updateHandoverPickMode(keyMsg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.handoverPicked = picked
 		return m.beginToolPick(toolPickHandover)
 	}
+	m.refreshHandoverPreviewContent()
 	return m, nil
 }
 
 func (m Model) handoverPickView() string {
-	var b strings.Builder
-	fmt.Fprintf(&b, "Pick a handover file in: %s\n\n", m.browseCurrent)
+	var list strings.Builder
+	fmt.Fprintf(&list, "Pick a handover file in: %s\n\n", m.browseCurrent)
 	for i := 0; i <= len(m.handoverEntries); i++ {
 		cursor := "  "
 		if i == m.handoverCursor {
 			cursor = "> "
 		}
 		if i == 0 {
-			fmt.Fprintf(&b, "%s(none)\n", cursor)
+			fmt.Fprintf(&list, "%s(none)\n", cursor)
 			continue
 		}
-		fmt.Fprintf(&b, "%s%s\n", cursor, m.handoverEntries[i-1])
+		fmt.Fprintf(&list, "%s%s\n", cursor, m.handoverEntries[i-1])
 	}
-	b.WriteString("\nenter: pick   j/k: move   esc: cancel\n")
+	list.WriteString("\nenter: pick   j/k: move   esc: cancel\n")
 	if m.err != "" {
-		b.WriteString("\n" + m.err)
+		list.WriteString("\n" + m.err)
 	}
-	return b.String()
+	return lipgloss.JoinHorizontal(lipgloss.Top, list.String(), "  ", m.handoverPreview.View())
 }
 
 // beginHandoverPrompt enters the prompt-composing step, remembering which

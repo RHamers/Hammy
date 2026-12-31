@@ -68,6 +68,8 @@ type Model struct {
 	handoverPicked      string
 	handoverPromptInput textarea.Model
 	handoverPromptErr   string
+	handoverPreview     viewport.Model
+	handoverContents    map[string]string
 
 	toolPickKind   toolPickKind
 	toolPickCursor int
@@ -127,6 +129,7 @@ func New(sessions []session.Session, providers map[string]session.Provider, find
 	m.handoverPromptInput.SetWidth(76)
 	m.handoverPromptInput.SetHeight(5)
 	m.preview = viewport.New(0, 0)
+	m.handoverPreview = viewport.New(0, 0)
 	m.width = defaultTermWidth
 	m.height = defaultTermHeight
 	m.applyBrowserLayout()
@@ -159,6 +162,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.width = sizeMsg.Width
 		m.height = sizeMsg.Height
 		m.applyBrowserLayout()
+		m.resizeHandoverPanes()
+		m.refreshHandoverPreviewContent()
 		return m, nil
 	}
 	keyMsg, ok := msg.(tea.KeyMsg)

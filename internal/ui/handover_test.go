@@ -296,6 +296,83 @@ func TestHandoverEndToEndWithOpenCodeProducesPromptArgv(t *testing.T) {
 	}
 }
 
+func TestHandoverPickViewShowsPreviewOfHighlightedFile(t *testing.T) {
+	m, root := newBrowseTestModel(t)
+	mustWriteHandoverFile(t, root, "abc123.md")
+	// Plain body text, deliberately avoiding markdown heading syntax, so
+	// the assertion below doesn't depend on how glamour's active style
+	// happens to render a heading.
+	if err := os.WriteFile(filepath.Join(root, ".claudenator", "handovers", "abc123.md"), []byte("distinctive handover body text\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	m = pressRune(m, 'n')
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'H'}})
+	m = updated.(Model)
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'j'}}) // onto abc123.md
+	m = updated.(Model)
+
+	view := m.handoverPickView()
+	if !strings.Contains(view, "distinctive handover body text") {
+		t.Fatalf("expected preview of highlighted file's content, got %q", view)
+	}
+}
+
+func TestHandoverPickViewShowsNoPreviewForNoneOption(t *testing.T) {
+	m, root := newBrowseTestModel(t)
+	mustWriteHandoverFile(t, root, "abc123.md")
+	if err := os.WriteFile(filepath.Join(root, ".claudenator", "handovers", "abc123.md"), []byte("distinctive handover body text\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	m = pressRune(m, 'n')
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'H'}})
+	m = updated.(Model)
+	// cursor stays on "(none)" (index 0)
+
+	if strings.Contains(m.handoverPreview.View(), "distinctive handover body text") {
+		t.Fatalf("expected no file content previewed while on \"(none)\", got %q", m.handoverPreview.View())
+	}
+}
+
+func TestHandoverContentsLoadedUpFrontWithEmptyFallbackOnReadError(t *testing.T) {
+	m, root := newBrowseTestModel(t)
+	mustWriteHandoverFile(t, root, "abc123.md")
+	m = pressRune(m, 'n')
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'H'}})
+	m = updated.(Model)
+
+	if m.handoverContents[m.handoverEntries[0]] == "" {
+		t.Fatal("expected content loaded for the one real entry")
+	}
+	// Simulate a file that vanished between List and Read.
+	m.handoverEntries = append(m.handoverEntries, ".claudenator/handovers/gone.md")
+	m.handoverContents = loadHandoverContents(root, m.handoverEntries)
+	if got, ok := m.handoverContents[".claudenator/handovers/gone.md"]; !ok || got != "" {
+		t.Fatalf("expected empty-string fallback for an unreadable entry, got (%q, %v)", got, ok)
+	}
+}
+
+func TestLiveResizeDuringHandoverPickPreservesCursorAndUpdatesWidth(t *testing.T) {
+	m, root := newBrowseTestModel(t)
+	mustWriteHandoverFile(t, root, "abc123.md")
+	m = pressRune(m, 'n')
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'H'}})
+	m = updated.(Model)
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'j'}})
+	m = updated.(Model)
+	cursorBefore := m.handoverCursor
+
+	updated, _ = m.Update(tea.WindowSizeMsg{Width: 120, Height: 50})
+	m = updated.(Model)
+
+	if m.handoverCursor != cursorBefore {
+		t.Fatalf("expected cursor unchanged by resize, got %d want %d", m.handoverCursor, cursorBefore)
+	}
+	_, wantPreviewWidth := handoverPickLayout(120, longestEntryLabelLen(m.handoverEntries))
+	if m.handoverPreview.Width != wantPreviewWidth {
+		t.Fatalf("expected preview width %d after resize, got %d", wantPreviewWidth, m.handoverPreview.Width)
+	}
+}
+
 func TestHandoverExplicitNoneWithFilesPresentStillReachesPrompt(t *testing.T) {
 	m, root := newBrowseTestModel(t)
 	mustWriteHandoverFile(t, root, "abc123.md")
