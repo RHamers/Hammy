@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"path/filepath"
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -10,6 +11,11 @@ import (
 	"github.com/RHamers/claudenator/internal/handover"
 	"github.com/RHamers/claudenator/internal/resume"
 )
+
+// maxHandoverLabelLen bounds how wide a single entry's label in the picker's
+// list column can get, so one long filename can't blow out the list column
+// (and, with it, the preview column's width budget).
+const maxHandoverLabelLen = 40
 
 // beginHandover lists the handover files available in the directory
 // currently being browsed. If there are none, it skips straight to the tool
@@ -52,13 +58,26 @@ func loadHandoverContents(dir string, entries []string) map[string]string {
 	return contents
 }
 
+// handoverEntryLabel returns the label handoverPickView renders for entry
+// in its list column: just the base filename (dropping the
+// ".claudenator/handovers/" directory prefix), truncated with an ellipsis
+// if it's still longer than maxHandoverLabelLen. This keeps a single long
+// filename from blowing out the list column's width.
+func handoverEntryLabel(entry string) string {
+	label := filepath.Base(entry)
+	if len(label) > maxHandoverLabelLen {
+		label = label[:maxHandoverLabelLen-1] + "…"
+	}
+	return label
+}
+
 // longestEntryLabelLen returns the length of the longest label
 // handoverPickView renders in its list column, "(none)" included, so the
 // list column is never narrower than its own longest row.
 func longestEntryLabelLen(entries []string) int {
 	longest := len("(none)")
 	for _, e := range entries {
-		if n := len(e); n > longest {
+		if n := len(handoverEntryLabel(e)); n > longest {
 			longest = n
 		}
 	}
@@ -75,9 +94,16 @@ func (m *Model) resizeHandoverPanes() {
 		m.handoverPreview.Width = previewWidth
 		m.handoverPreview.Height = handoverPaneHeight(m.height)
 	case modeHandoverPrompt:
+		if m.handoverPicked == "" {
+			// No preview split on this path — stays the single box it is
+			// today, so the textarea keeps its original (terminal-clamped)
+			// width rather than shrinking to the split's narrower budget.
+			m.handoverPromptInput.SetWidth(soloPromptWidth(m.width))
+			return
+		}
 		promptWidth, previewWidth := handoverPromptLayout(m.width)
-		m.handoverPromptInput.SetWidth(promptWidth)
-		m.handoverPreview.Width = previewWidth
+		m.handoverPromptInput.SetWidth(max(promptWidth-handoverBoxFrame, 1))
+		m.handoverPreview.Width = max(previewWidth-handoverBoxFrame, 1)
 		m.handoverPreview.Height = handoverPaneHeight(m.height)
 	}
 }
@@ -111,10 +137,12 @@ func (m Model) updateHandoverPickMode(keyMsg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "j", "down":
 		if m.handoverCursor < len(m.handoverEntries) {
 			m.handoverCursor++
+			m.refreshHandoverPreviewContent()
 		}
 	case "k", "up":
 		if m.handoverCursor > 0 {
 			m.handoverCursor--
+			m.refreshHandoverPreviewContent()
 		}
 	case "enter":
 		picked := ""
@@ -124,7 +152,6 @@ func (m Model) updateHandoverPickMode(keyMsg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.handoverPicked = picked
 		return m.beginToolPick(toolPickHandover)
 	}
-	m.refreshHandoverPreviewContent()
 	return m, nil
 }
 
@@ -140,13 +167,15 @@ func (m Model) handoverPickView() string {
 			fmt.Fprintf(&list, "%s(none)\n", cursor)
 			continue
 		}
-		fmt.Fprintf(&list, "%s%s\n", cursor, m.handoverEntries[i-1])
+		fmt.Fprintf(&list, "%s%s\n", cursor, handoverEntryLabel(m.handoverEntries[i-1]))
 	}
 	list.WriteString("\nenter: pick   j/k: move   esc: cancel\n")
 	if m.err != "" {
 		list.WriteString("\n" + m.err)
 	}
-	return lipgloss.JoinHorizontal(lipgloss.Top, list.String(), "  ", m.handoverPreview.View())
+	listWidth, _ := handoverPickLayout(m.width, longestEntryLabelLen(m.handoverEntries))
+	listCol := lipgloss.NewStyle().Width(listWidth).MaxWidth(listWidth).Render(list.String())
+	return lipgloss.JoinHorizontal(lipgloss.Top, listCol, "  ", m.handoverPreview.View())
 }
 
 // beginHandoverPrompt enters the prompt-composing step, remembering which
@@ -214,12 +243,27 @@ func (m Model) handoverPromptView() string {
 		body += "\n" + m.handoverPromptErr
 	}
 	body += "\n\n" + hint
-	box := lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).Padding(0, 1).Render(body)
+
 	if m.handoverPicked == "" {
-		return box
+		outer := soloPromptWidth(m.width) + handoverBoxFrame
+		return handoverBoxStyle(outer).Render(body)
 	}
-	preview := lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).Padding(0, 1).Render(m.handoverPreview.View())
+
+	promptWidth, previewWidth := handoverPromptLayout(m.width)
+	box := handoverBoxStyle(promptWidth).Render(body)
+	preview := handoverBoxStyle(previewWidth).Render(m.handoverPreview.View())
 	return lipgloss.JoinHorizontal(lipgloss.Top, box, "  ", preview)
+}
+
+// handoverBoxStyle returns the bordered/padded box style used throughout
+// the handover prompt screen, constrained so its fully rendered output
+// (border and padding included) is exactly outerWidth columns wide.
+func handoverBoxStyle(outerWidth int) lipgloss.Style {
+	return lipgloss.NewStyle().
+		Border(lipgloss.RoundedBorder()).
+		Padding(0, 1).
+		Width(max(outerWidth-2, 0)).
+		MaxWidth(outerWidth)
 }
 
 // composeHandoverPrompt builds the seeded first prompt for a new session

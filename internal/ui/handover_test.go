@@ -6,7 +6,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/charmbracelet/bubbles/textarea"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 )
 
 // mustWriteHandoverFile creates dir/.claudenator/handovers/name containing
@@ -382,6 +384,117 @@ func TestHandoverPromptViewIsSingleBoxWhenNoneChosen(t *testing.T) {
 	if strings.Contains(view, "pgup/pgdn") {
 		t.Fatalf("expected no scroll hint without a picked file, got %q", view)
 	}
+	// Regression (Finding 3): resizeHandoverPanes used to apply the split's
+	// narrower promptWidth even on this unsplit path, shrinking the
+	// textarea from its original 76 columns down to as little as 30. It
+	// should instead match calling SetWidth(soloPromptWidth(m.width))
+	// directly — which, at the default 80-column terminal, resolves to the
+	// original 76 (textarea.Width() itself returns less than that, since
+	// bubbles' textarea reserves a couple of columns internally for its
+	// prompt glyph; what matters here is that it's sized from
+	// soloPromptWidth, not the split's narrower promptWidth).
+	if soloPromptWidth(m.width) != defaultPromptWidth {
+		t.Fatalf("expected soloPromptWidth to equal defaultPromptWidth (%d) at the default terminal width, got %d", defaultPromptWidth, soloPromptWidth(m.width))
+	}
+	want := textarea.New()
+	want.ShowLineNumbers = false
+	want.SetWidth(soloPromptWidth(m.width))
+	if got := m.handoverPromptInput.Width(); got != want.Width() {
+		t.Fatalf("expected no-file prompt textarea width %d (from soloPromptWidth), got %d", want.Width(), got)
+	}
+
+	splitPromptWidth, _ := handoverPromptLayout(m.width)
+	splitWant := textarea.New()
+	splitWant.ShowLineNumbers = false
+	splitWant.SetWidth(max(splitPromptWidth-handoverBoxFrame, 1))
+	if got := m.handoverPromptInput.Width(); got == splitWant.Width() {
+		t.Fatalf("expected no-file prompt textarea NOT to use the split's narrower promptWidth, both got %d", got)
+	}
+}
+
+// TestHandoverPickViewFitsTerminalWidth is a regression test (Finding 2):
+// at 80, 120 and 200 columns, with a picked/highlighted file whose content
+// and filename are long enough to exercise wrapping, the full rendered
+// picker view must never measure wider than the terminal it's rendered
+// into — bubbletea would otherwise silently truncate the excess, cutting
+// off the preview pane's right border and the ends of its lines.
+func TestHandoverPickViewFitsTerminalWidth(t *testing.T) {
+	m, root := newBrowseTestModel(t)
+	longName := strings.Repeat("abcdefghij", 6) + ".md" // 63-char filename
+	mustWriteHandoverFile(t, root, longName)
+	long := strings.Repeat("a long line of handover content that should wrap\n\n", 20)
+	if err := os.WriteFile(filepath.Join(root, ".claudenator", "handovers", longName), []byte(long), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	m = pressRune(m, 'n')
+
+	for _, width := range []int{80, 120, 200} {
+		updated, _ := m.Update(tea.WindowSizeMsg{Width: width, Height: 30})
+		mm := updated.(Model)
+		updated, _ = mm.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'H'}})
+		mm = updated.(Model)
+		updated, _ = mm.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'j'}}) // onto the long-named file
+		mm = updated.(Model)
+
+		view := mm.handoverPickView()
+		got := lipgloss.Width(view)
+		t.Logf("MEASURE picker termWidth=%d renderedWidth=%d", width, got)
+		if got > width {
+			t.Fatalf("at terminal width %d: rendered picker view is %d columns wide", width, got)
+		}
+	}
+}
+
+// TestHandoverPromptViewFitsTerminalWidth is a regression test (Finding 2)
+// for the compose-prompt split screen, at 80, 120 and 200 columns, with a
+// picked file whose content is long enough to exercise wrapping.
+func TestHandoverPromptViewFitsTerminalWidth(t *testing.T) {
+	m, root := newBrowseTestModel(t)
+	mustWriteHandoverFile(t, root, "abc123.md")
+	long := strings.Repeat("a long line of handover content that should wrap\n\n", 20)
+	if err := os.WriteFile(filepath.Join(root, ".claudenator", "handovers", "abc123.md"), []byte(long), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	m = pressRune(m, 'n')
+
+	for _, width := range []int{80, 120, 200} {
+		updated, _ := m.Update(tea.WindowSizeMsg{Width: width, Height: 30})
+		mm := updated.(Model)
+		updated, _ = mm.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'H'}})
+		mm = updated.(Model)
+		updated, _ = mm.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'j'}})
+		mm = updated.(Model)
+		updated, _ = mm.Update(tea.KeyMsg{Type: tea.KeyEnter}) // pick the file
+		mm = updated.(Model)
+		updated, _ = mm.Update(tea.KeyMsg{Type: tea.KeyEnter}) // pick claude-code
+		mm = updated.(Model)
+
+		view := mm.handoverPromptView()
+		got := lipgloss.Width(view)
+		t.Logf("MEASURE prompt(split) termWidth=%d renderedWidth=%d", width, got)
+		if got > width {
+			t.Fatalf("at terminal width %d: rendered prompt view is %d columns wide", width, got)
+		}
+	}
+}
+
+// TestHandoverPromptViewSoloFitsTerminalWidth checks the unsplit, no-file
+// compose-prompt box also stays within the terminal at a range of widths.
+func TestHandoverPromptViewSoloFitsTerminalWidth(t *testing.T) {
+	for _, width := range []int{80, 120, 200} {
+		m, _ := newBrowseTestModel(t)
+		updated, _ := m.Update(tea.WindowSizeMsg{Width: width, Height: 30})
+		m = updated.(Model)
+		m = pressRune(m, 'n')
+		m, _ = enterHandoverPromptMode(m)
+
+		view := m.handoverPromptView()
+		got := lipgloss.Width(view)
+		t.Logf("MEASURE prompt(solo) termWidth=%d renderedWidth=%d", width, got)
+		if got > width {
+			t.Fatalf("at terminal width %d: rendered solo prompt view is %d columns wide", width, got)
+		}
+	}
 }
 
 func TestHandoverPromptViewSplitsWithPreviewWhenFilePicked(t *testing.T) {
@@ -475,11 +588,14 @@ func TestLiveResizeDuringHandoverPromptPreservesTypedText(t *testing.T) {
 	if m.handoverPromptInput.Value() != "hey" {
 		t.Fatalf("expected typed text preserved across resize, got %q", m.handoverPromptInput.Value())
 	}
-	_, wantPreviewWidth := handoverPromptLayout(120)
+	// The preview pane is wrapped in its own bordered/padded box (Finding
+	// 2's fix), so the viewport's own Width is the outer box budget minus
+	// that box's border+padding frame, not the outer budget itself.
+	_, outerPreviewWidth := handoverPromptLayout(120)
+	wantPreviewWidth := outerPreviewWidth - handoverBoxFrame
 	if m.handoverPreview.Width != wantPreviewWidth {
 		t.Fatalf("expected preview width %d after resize, got %d", wantPreviewWidth, m.handoverPreview.Width)
 	}
-	_ = root
 }
 
 func TestHandoverExplicitNoneWithFilesPresentStillReachesPrompt(t *testing.T) {

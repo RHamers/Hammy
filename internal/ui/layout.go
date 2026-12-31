@@ -14,6 +14,19 @@ const (
 
 	minPromptWidth = 30
 	maxPromptWidth = 60
+
+	// handoverBoxFrame is the border+padding overhead, in columns, of a
+	// lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).Padding(0, 1)
+	// box: 2 columns for the rounded border's left/right edges, plus 2
+	// columns for Padding(0, 1)'s left/right padding. Any width budget
+	// meant for the box's rendered (outer) size must subtract this before
+	// it's used as the box's inner content width.
+	handoverBoxFrame = 4
+
+	// defaultPromptWidth is the compose-prompt textarea's width when the
+	// screen is a single box with no preview split (no handover file
+	// picked).
+	defaultPromptWidth = 76
 )
 
 // browserLayout splits the usable terminal height between the session table
@@ -48,4 +61,13 @@ func handoverPromptLayout(termWidth int) (promptWidth, previewWidth int) {
 // the chrome lines are removed, floored at minPreviewHeight.
 func handoverPaneHeight(termHeight int) int {
 	return max(termHeight-chromeLines, minPreviewHeight)
+}
+
+// soloPromptWidth returns the compose-prompt textarea's width for the
+// single-box screen (no handover file picked, so there's no preview
+// split): defaultPromptWidth, clamped down only if the terminal itself is
+// too narrow to fit a defaultPromptWidth-wide textarea inside the box's own
+// border+padding frame.
+func soloPromptWidth(termWidth int) int {
+	return min(defaultPromptWidth, max(termWidth-handoverBoxFrame, minPromptWidth))
 }
