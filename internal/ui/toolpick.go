@@ -86,7 +86,11 @@ func (m Model) toolPickView() string {
 		if i == m.toolPickCursor {
 			cursor = "> "
 		}
-		fmt.Fprintf(&b, "%s%s\n", cursor, toolDisplayNames[name])
+		display := toolDisplayNames[name]
+		if display == "" {
+			display = "?"
+		}
+		fmt.Fprintf(&b, "%s%s\n", cursor, display)
 	}
 	if len(names) == 0 {
 		b.WriteString("(no tools available)\n")

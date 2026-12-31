@@ -90,7 +90,7 @@ func (m Model) browseView() string {
 		}
 		fmt.Fprintf(&b, "%s%s\n", cursor, name)
 	}
-	b.WriteString("\nenter: launch here   H: new session with handover   h/l: up/down a level   j/k: move   esc: cancel\n")
+	b.WriteString("\nenter: new session here   H: new session with handover   h/l: up/down a level   j/k: move   esc: cancel\n")
 	if m.err != "" {
 		b.WriteString("\n" + m.err)
 	}

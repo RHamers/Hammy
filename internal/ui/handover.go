@@ -12,9 +12,9 @@ import (
 )
 
 // beginHandover lists the handover files available in the directory
-// currently being browsed. If there are none, it skips straight to the
-// prompt step with no file picked; otherwise it enters the pick mode so the
-// user can choose one (or "(none)").
+// currently being browsed. If there are none, it skips straight to the tool
+// picker (and from there to the prompt step) with no file picked; otherwise
+// it enters the pick mode so the user can choose one (or "(none)").
 func (m Model) beginHandover() (tea.Model, tea.Cmd) {
 	entries, err := handover.List(m.browseCurrent)
 	if err != nil {

@@ -51,7 +51,7 @@ session found on the machine, most recently active first.
 | `s` | Cycle sort column |
 | `/` or `f` | Filter (fuzzy match on dir/branch/name/first prompt/last message/tool; exact matches rank first and a Match column shows why — e.g. type `opencode`, `claudecode`, `cc` or `oc` to narrow to one tool) |
 | `enter` | Resume the selected session, in its original directory |
-| `n` | Start a new session — browse down from the directory claudenator was launched in, `enter` to launch there |
+| `n` | Start a new session — browse down from the directory claudenator was launched in, `enter` to pick a tool and launch there |
 | `d` | Soft-delete the selected session (`y`/`n` to confirm) |
 | `u` | Undo the last delete |
 | `F` | Fork the selected session under a new name (not supported for OpenCode sessions) |
@@ -65,22 +65,21 @@ Run `claudenator install-skills` once to install the handover skill to
 `~/.claude/skills/handover/`.
 
 Resuming (or starting a new session) replaces the claudenator process with
-`claude`, inheriting the current terminal — quitting Claude Code drops you
-back into your shell, not back into claudenator.
+the chosen tool's CLI (`claude` or `opencode`), inheriting the current
+terminal — quitting it drops you back into your shell, not back into
+claudenator.
 
 ### New-session browser (`n`)
 
 - `j`/`k` move the selection, `l` descends into the highlighted subdirectory,
   `h` goes back up a level — never above the directory claudenator was
   started from.
-- `enter` launches a new `claude` session in whatever directory is currently
-  being viewed.
+- `enter` opens the tool picker (Claude Code or OpenCode), then launches a
+  new session in whatever directory is currently being viewed.
 - `H` starts a new session seeded from a handover file. It lists any
   `.claudenator/handovers/*.md` files in the directory being viewed; pick one
-  (or `(none)`) and type an opening line, and the session launches with that
-  line plus a reference to the file.
-- After picking a directory (and, with `H`, a handover file), pick a tool
-  (Claude Code or OpenCode) before launch.
+  (or `(none)`), then pick a tool, then type an opening line — the session
+  launches with that line plus a reference to the file.
 - `esc` cancels back to the session list.
 
 Handover files are written by the `handover` skill to
