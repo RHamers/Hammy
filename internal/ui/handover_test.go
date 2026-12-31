@@ -23,22 +23,30 @@ func mustWriteHandoverFile(t *testing.T, dir, name string) {
 }
 
 // enterHandoverPromptMode presses 'H' on a model whose browseCurrent has no
-// handover files, landing directly in modeHandoverPrompt.
+// handover files, then picks a tool (cursor 0 = claude-code, alphabetical),
+// landing in modeHandoverPrompt.
 func enterHandoverPromptMode(m Model) (Model, tea.Cmd) {
-	updated, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'H'}})
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'H'}})
+	m = updated.(Model)
+	updated, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	return updated.(Model), cmd
 }
 
-func TestHKeyWithNoHandoverFilesGoesStraightToPrompt(t *testing.T) {
+func TestHKeyWithNoHandoverFilesGoesToToolPickThenPrompt(t *testing.T) {
 	m, _ := newBrowseTestModel(t) // no .claudenator/handovers present
 	m = pressRune(m, 'n')
 	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'H'}})
 	m = updated.(Model)
-	if m.mode != modeHandoverPrompt {
-		t.Fatalf("expected modeHandoverPrompt, got %v", m.mode)
+	if m.mode != modeToolPick || m.toolPickKind != toolPickHandover {
+		t.Fatalf("expected modeToolPick/toolPickHandover, got mode=%v kind=%v", m.mode, m.toolPickKind)
 	}
 	if m.handoverPicked != "" {
 		t.Fatalf("expected no file picked, got %q", m.handoverPicked)
+	}
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = updated.(Model)
+	if m.mode != modeHandoverPrompt {
+		t.Fatalf("expected modeHandoverPrompt after picking a tool, got %v", m.mode)
 	}
 }
 
@@ -76,6 +84,8 @@ func TestPlainEnterInBrowseModeIsUnaffectedByHandoverFiles(t *testing.T) {
 	mustWriteHandoverFile(t, root, "abc123.md")
 	m = pressRune(m, 'n')
 	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = updated.(Model)
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter}) // pick claude-code (cursor 0, alphabetical)
 	m = updated.(Model)
 	plan := m.PendingResume()
 	if plan == nil || len(plan.Argv) != 1 || plan.Argv[0] != "claude" {
@@ -158,6 +168,11 @@ func TestHandoverEndToEndWithPickedFileProducesGuardedArgv(t *testing.T) {
 	m = updated.(Model)
 	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	m = updated.(Model)
+	if m.mode != modeToolPick || m.toolPickKind != toolPickHandover {
+		t.Fatalf("expected modeToolPick/toolPickHandover after picking a file, got mode=%v kind=%v", m.mode, m.toolPickKind)
+	}
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter}) // pick claude-code
+	m = updated.(Model)
 	if m.mode != modeHandoverPrompt {
 		t.Fatalf("expected modeHandoverPrompt, got %v", m.mode)
 	}
@@ -232,5 +247,76 @@ func TestBatchedKeystrokesStillPickASpecificHandoverFile(t *testing.T) {
 	m = updated.(Model)
 	if m.handoverPicked == "" {
 		t.Fatal("expected a specific handover file picked, got none")
+	}
+}
+
+func TestHandoverEndToEndWithOpenCodeProducesPromptArgv(t *testing.T) {
+	m, root := newBrowseTestModel(t)
+	mustWriteHandoverFile(t, root, "abc123.md")
+	m = pressRune(m, 'n')
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'H'}})
+	m = updated.(Model)
+	if m.mode != modeHandoverPick {
+		t.Fatalf("expected modeHandoverPick, got %v", m.mode)
+	}
+	// Move the cursor down from "(none)" (index 0) onto the handover file
+	// entry (index 1).
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'j'}})
+	m = updated.(Model)
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = updated.(Model)
+	if m.mode != modeToolPick || m.toolPickKind != toolPickHandover {
+		t.Fatalf("expected modeToolPick/toolPickHandover after picking a file, got mode=%v kind=%v", m.mode, m.toolPickKind)
+	}
+	// Move the cursor down from claude-code (index 0) onto opencode (index 1).
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'j'}})
+	m = updated.(Model)
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter}) // pick opencode
+	m = updated.(Model)
+	if m.mode != modeHandoverPrompt {
+		t.Fatalf("expected modeHandoverPrompt, got %v", m.mode)
+	}
+	picked := m.handoverPicked
+	m = pressRunes(m, "hey continue")
+	updated, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = updated.(Model)
+	if cmd == nil {
+		t.Fatal("expected tea.Quit")
+	}
+	plan := m.PendingResume()
+	if plan == nil {
+		t.Fatal("expected a pending resume plan")
+	}
+	want := []string{"opencode", "--prompt=" + composeHandoverPrompt("hey continue", picked)}
+	if len(plan.Argv) != len(want) || plan.Argv[0] != want[0] || plan.Argv[1] != want[1] {
+		t.Fatalf("expected argv %v, got %v", want, plan.Argv)
+	}
+	if plan.Dir != root {
+		t.Fatalf("expected Dir %q, got %q", root, plan.Dir)
+	}
+}
+
+func TestHandoverExplicitNoneWithFilesPresentStillReachesPrompt(t *testing.T) {
+	m, root := newBrowseTestModel(t)
+	mustWriteHandoverFile(t, root, "abc123.md")
+	m = pressRune(m, 'n')
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'H'}})
+	m = updated.(Model)
+	if m.mode != modeHandoverPick {
+		t.Fatalf("expected modeHandoverPick, got %v", m.mode)
+	}
+	// Stay on cursor 0 ("(none)") — do not press j.
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = updated.(Model)
+	if m.mode != modeToolPick || m.toolPickKind != toolPickHandover {
+		t.Fatalf("expected modeToolPick/toolPickHandover, got mode=%v kind=%v", m.mode, m.toolPickKind)
+	}
+	if m.handoverPicked != "" {
+		t.Fatalf("expected no file picked (\"(none)\"), got %q", m.handoverPicked)
+	}
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter}) // pick claude-code
+	m = updated.(Model)
+	if m.mode != modeHandoverPrompt {
+		t.Fatalf("expected modeHandoverPrompt, got %v", m.mode)
 	}
 }

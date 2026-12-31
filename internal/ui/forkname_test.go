@@ -7,7 +7,6 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/RHamers/claudenator/internal/session"
-	"github.com/RHamers/claudenator/internal/trash"
 )
 
 func typeString(m Model, s string) Model {
@@ -19,7 +18,7 @@ func typeString(m Model, s string) Model {
 }
 
 func TestFKeyOpensForkNameModalWithoutForkingYet(t *testing.T) {
-	m := newResumeTestModel(t, func(string) (int, bool) { return 0, false })
+	m := newResumeTestModel(t, func(session.Session) (int, bool) { return 0, false })
 
 	updated, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'F'}})
 	m = updated.(Model)
@@ -36,7 +35,7 @@ func TestFKeyOpensForkNameModalWithoutForkingYet(t *testing.T) {
 }
 
 func TestForkNameEmptySubmitShowsErrorAndStaysOpen(t *testing.T) {
-	m := newResumeTestModel(t, func(string) (int, bool) { return 0, false })
+	m := newResumeTestModel(t, func(session.Session) (int, bool) { return 0, false })
 	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'F'}})
 	m = updated.(Model)
 
@@ -55,7 +54,7 @@ func TestForkNameEmptySubmitShowsErrorAndStaysOpen(t *testing.T) {
 }
 
 func TestForkNameWhitespaceOnlySubmitIsTreatedAsEmpty(t *testing.T) {
-	m := newResumeTestModel(t, func(string) (int, bool) { return 0, false })
+	m := newResumeTestModel(t, func(session.Session) (int, bool) { return 0, false })
 	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'F'}})
 	m = updated.(Model)
 	m = typeString(m, "   ")
@@ -72,7 +71,7 @@ func TestForkNameWhitespaceOnlySubmitIsTreatedAsEmpty(t *testing.T) {
 }
 
 func TestForkNameValidSubmitSetsPendingResumeWithNameFlag(t *testing.T) {
-	m := newResumeTestModel(t, func(string) (int, bool) { return 0, false })
+	m := newResumeTestModel(t, func(session.Session) (int, bool) { return 0, false })
 	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'F'}})
 	m = updated.(Model)
 	m = typeString(m, "my-fork")
@@ -94,7 +93,7 @@ func TestForkNameValidSubmitSetsPendingResumeWithNameFlag(t *testing.T) {
 }
 
 func TestForkNameSkipsConflictDialogEvenWhenSessionRunning(t *testing.T) {
-	m := newResumeTestModel(t, func(string) (int, bool) { return 555, true })
+	m := newResumeTestModel(t, func(session.Session) (int, bool) { return 555, true })
 	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'F'}})
 	m = updated.(Model)
 	m = typeString(m, "my-fork")
@@ -111,7 +110,7 @@ func TestForkNameSkipsConflictDialogEvenWhenSessionRunning(t *testing.T) {
 }
 
 func TestForkNameEscCancelsAndClearsState(t *testing.T) {
-	m := newResumeTestModel(t, func(string) (int, bool) { return 0, false })
+	m := newResumeTestModel(t, func(session.Session) (int, bool) { return 0, false })
 	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'F'}})
 	m = updated.(Model)
 	m = typeString(m, "partial")
@@ -141,7 +140,7 @@ func TestForkNameMissingDirShowsErrorNotQuit(t *testing.T) {
 	missing := "/this/path/does/not/exist/claudenator-test"
 	sessions := []session.Session{{ID: "abc", Provider: "stub", Dir: missing}}
 	providers := map[string]session.Provider{"stub": stubProvider{}}
-	m := New(sessions, providers, trash.Store{}, func(string) (int, bool) { return 0, false }, "/tmp")
+	m := New(sessions, providers, func(session.Session) (int, bool) { return 0, false }, "/tmp")
 
 	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'F'}})
 	m = updated.(Model)
@@ -161,10 +160,43 @@ func TestForkNameMissingDirShowsErrorNotQuit(t *testing.T) {
 	}
 }
 
+type noForkStubProvider struct{}
+
+func (noForkStubProvider) List() ([]session.Session, error) { return nil, nil }
+func (noForkStubProvider) ResumeArgv(s session.Session, fork bool, name string) []string {
+	if fork {
+		return nil
+	}
+	return []string{"opencode", "--session", s.ID}
+}
+func (noForkStubProvider) Delete(s session.Session) error                     { return nil }
+func (noForkStubProvider) Restore(s session.Session) (session.Session, error) { return s, nil }
+func (noForkStubProvider) NewArgv(prompt string) []string                     { return []string{"claude"} }
+
+func TestForkWithUnsupportedProviderShowsErrorNotQuit(t *testing.T) {
+	dir := t.TempDir()
+	sessions := []session.Session{{ID: "ses_1", Provider: "noforktool", Dir: dir}}
+	providers := map[string]session.Provider{"noforktool": noForkStubProvider{}}
+	findRunning := func(session.Session) (int, bool) { return 0, false }
+	m := New(sessions, providers, findRunning, dir)
+
+	m = pressRune(m, 'F')
+	m = pressRunes(m, "my-fork")
+	updated, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = updated.(Model)
+
+	if m.err == "" {
+		t.Fatalf("expected an inline error for a provider that doesn't support forking")
+	}
+	if cmd != nil {
+		t.Fatalf("expected no quit command when fork is unsupported")
+	}
+}
+
 func TestFKeyOnEmptyListDoesNothing(t *testing.T) {
 	providers := map[string]session.Provider{}
-	findRunning := func(string) (int, bool) { return 0, false }
-	m := New(nil, providers, trash.Store{}, findRunning, "/tmp")
+	findRunning := func(session.Session) (int, bool) { return 0, false }
+	m := New(nil, providers, findRunning, "/tmp")
 
 	updated, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'F'}})
 	m = updated.(Model)

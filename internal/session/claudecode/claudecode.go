@@ -166,6 +166,24 @@ func (p *Provider) ResumeArgv(s session.Session, fork bool, name string) []strin
 	return argv
 }
 
+func (p *Provider) NewArgv(prompt string) []string {
+	if prompt == "" {
+		return []string{"claude"}
+	}
+	return []string{"claude", "--", prompt + " "}
+}
+
 func (p *Provider) Delete(s session.Session) error {
 	return p.Trash.Move(s)
+}
+
+func (p *Provider) Restore(s session.Session) (session.Session, error) {
+	if err := p.Trash.Restore(s.ID); err != nil {
+		return session.Session{}, err
+	}
+	return s, nil
+}
+
+func (p *Provider) Prune(maxAge time.Duration, now time.Time) error {
+	return p.Trash.Prune(maxAge, now)
 }

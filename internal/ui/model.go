@@ -24,6 +24,7 @@ const (
 	modeForkName
 	modeHandoverPick
 	modeHandoverPrompt
+	modeToolPick
 )
 
 type focusPane int
@@ -41,8 +42,7 @@ type Model struct {
 	sortCol       SortColumn
 	pendingG      bool
 	providers     map[string]session.Provider
-	trashStore    trash.Store
-	findRunning   func(string) (int, bool)
+	findRunning   func(session.Session) (int, bool)
 	mode          mode
 	filterInput   textinput.Model
 	forkNameInput textinput.Model
@@ -65,13 +65,18 @@ type Model struct {
 	handoverPicked      string
 	handoverPromptInput textinput.Model
 	handoverPromptErr   string
+
+	toolPickKind   toolPickKind
+	toolPickCursor int
+	newSessionTool string
 }
 
 func columns() []table.Column {
 	return []table.Column{
 		{Title: "", Width: 2},
+		{Title: "Tool", Width: 4},
 		{Title: "Match", Width: 7},
-		{Title: "Dir", Width: 40},
+		{Title: "Dir", Width: 36},
 		{Title: "Branch", Width: 16},
 		{Title: "Last edited", Width: 16},
 		{Title: "First prompt", Width: 40},
@@ -89,18 +94,17 @@ func rowsFor(sessions []session.Session, kinds map[string]matchKind) []table.Row
 		if s.Name != "" {
 			label = s.Name
 		}
-		rows[i] = table.Row{running, kinds[s.ID].label(), s.Dir, s.Branch, humanize(s.LastActive), summarize(label, 40)}
+		rows[i] = table.Row{running, toolCell(s.Provider), kinds[s.ID].label(), s.Dir, s.Branch, humanize(s.LastActive), summarize(label, 40)}
 	}
 	return rows
 }
 
-func New(sessions []session.Session, providers map[string]session.Provider, trashStore trash.Store, findRunning func(string) (int, bool), launchDir string) Model {
+func New(sessions []session.Session, providers map[string]session.Provider, findRunning func(session.Session) (int, bool), launchDir string) Model {
 	m := Model{
 		all:         append([]session.Session(nil), sessions...),
 		matchKinds:  nil,
 		sortCol:     SortByLastActive,
 		providers:   providers,
-		trashStore:  trashStore,
 		findRunning: findRunning,
 		launchDir:   launchDir,
 	}
@@ -217,6 +221,8 @@ func (m Model) dispatchKey(keyMsg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m.updateHandoverPickMode(keyMsg)
 	case modeHandoverPrompt:
 		return m.updateHandoverPromptMode(keyMsg)
+	case modeToolPick:
+		return m.updateToolPickMode(keyMsg)
 	default:
 		return m.updateNormalMode(keyMsg)
 	}
@@ -362,7 +368,7 @@ func (m Model) beginDelete() (tea.Model, tea.Cmd) {
 	if sel.ID == "" {
 		return m, nil // empty list, nothing to delete
 	}
-	if pid, running := m.findRunning(sel.ID); running {
+	if pid, running := m.findRunning(sel); running {
 		m.err = fmt.Sprintf("session %s is running (pid %d) — cannot delete", sel.ID, pid)
 		return m, nil
 	}
@@ -376,11 +382,21 @@ func (m Model) undo() (tea.Model, tea.Cmd) {
 	if !ok {
 		return m, nil
 	}
-	if err := m.trashStore.Restore(s.ID); err != nil {
+	provider, ok := m.providers[s.Provider]
+	if !ok {
+		m.err = fmt.Sprintf("no provider registered for %q", s.Provider)
+		m.undoStack.Push(s)
+		return m, nil
+	}
+	restored, err := provider.Restore(s)
+	if err != nil {
+		// Restore failed — put s back on the stack so the user can retry
+		// with another 'u' instead of losing the undo permanently.
+		m.undoStack.Push(s)
 		m.err = err.Error()
 		return m, nil
 	}
-	m.all = append(m.all, s)
+	m.all = append(m.all, restored)
 	m.refreshVisible()
 	return m, nil
 }
@@ -448,6 +464,9 @@ func (m Model) View() string {
 	}
 	if m.mode == modeHandoverPrompt {
 		return m.handoverPromptView()
+	}
+	if m.mode == modeToolPick {
+		return m.toolPickView()
 	}
 
 	view := m.table.View() + "\n" + m.preview.View()

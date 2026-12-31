@@ -15,7 +15,9 @@ func (p fakeAggregateProvider) List() ([]session.Session, error) { return p.sess
 func (p fakeAggregateProvider) ResumeArgv(s session.Session, fork bool, name string) []string {
 	return []string{"claude", "--resume", s.ID}
 }
-func (p fakeAggregateProvider) Delete(s session.Session) error { return nil }
+func (p fakeAggregateProvider) Delete(s session.Session) error                     { return nil }
+func (p fakeAggregateProvider) Restore(s session.Session) (session.Session, error) { return s, nil }
+func (p fakeAggregateProvider) NewArgv(prompt string) []string                     { return []string{"claude"} }
 
 func TestAggregateSessionsMergesProviders(t *testing.T) {
 	providers := map[string]session.Provider{
@@ -46,9 +48,34 @@ func TestAggregateSessionsReturnsPartialResultsOnProviderError(t *testing.T) {
 }
 
 func TestBuildProvidersRegistersClaudeCode(t *testing.T) {
-	providers, _ := buildProviders(t.TempDir())
+	providers := buildProviders(t.TempDir())
 	if _, ok := providers["claude-code"]; !ok {
 		t.Fatalf("expected claude-code provider registered")
+	}
+}
+
+func TestBuildProvidersRegistersOpenCode(t *testing.T) {
+	providers := buildProviders(t.TempDir())
+	if _, ok := providers["opencode"]; !ok {
+		t.Fatalf("expected opencode provider registered")
+	}
+}
+
+func TestOpencodeDBPathUsesXDGDataHomeWhenSet(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", "/custom/xdg")
+	got := opencodeDBPath("/home/user")
+	want := "/custom/xdg/opencode/opencode.db"
+	if got != want {
+		t.Fatalf("opencodeDBPath = %q, want %q", got, want)
+	}
+}
+
+func TestOpencodeDBPathFallsBackToHomeLocalShareWhenXDGUnset(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", "")
+	got := opencodeDBPath("/home/user")
+	want := "/home/user/.local/share/opencode/opencode.db"
+	if got != want {
+		t.Fatalf("opencodeDBPath = %q, want %q", got, want)
 	}
 }
 

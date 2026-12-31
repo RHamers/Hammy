@@ -13,4 +13,13 @@ type Provider interface {
 	// Delete removes the session's on-disk file (expected to move it to a
 	// trash location, not destroy it outright).
 	Delete(s Session) error
+	// Restore reverses a prior Delete, returning the session as it now
+	// exists (which may differ from the pre-delete Session — e.g. a new
+	// provider-assigned ID). Callers must use the returned Session, not
+	// the one they passed to Delete.
+	Restore(s Session) (Session, error)
+	// NewArgv returns the argv to launch a brand-new session. An empty
+	// prompt starts an empty interactive session; a non-empty prompt
+	// seeds it as the opening message.
+	NewArgv(prompt string) []string
 }

@@ -20,11 +20,13 @@ func (fakeProvider) ResumeArgv(s session.Session, fork bool, name string) []stri
 	}
 	return argv
 }
-func (fakeProvider) Delete(s session.Session) error { return nil }
+func (fakeProvider) Delete(s session.Session) error                     { return nil }
+func (fakeProvider) Restore(s session.Session) (session.Session, error) { return s, nil }
+func (fakeProvider) NewArgv(prompt string) []string                     { return []string{"claude"} }
 
 func TestPrepareNoConflict(t *testing.T) {
 	s := session.Session{ID: "abc", Dir: t.TempDir()}
-	findRunning := func(string) (int, bool) { return 0, false }
+	findRunning := func(session.Session) (int, bool) { return 0, false }
 
 	plan, err := Prepare(s, fakeProvider{}, findRunning, false, "")
 	if err != nil {
@@ -46,8 +48,8 @@ func TestPrepareNoConflict(t *testing.T) {
 
 func TestPrepareConflict(t *testing.T) {
 	s := session.Session{ID: "abc", Dir: t.TempDir()}
-	findRunning := func(id string) (int, bool) {
-		if id == "abc" {
+	findRunning := func(s session.Session) (int, bool) {
+		if s.ID == "abc" {
 			return 999, true
 		}
 		return 0, false
@@ -64,7 +66,7 @@ func TestPrepareConflict(t *testing.T) {
 
 func TestPrepareMissingDirReturnsError(t *testing.T) {
 	s := session.Session{ID: "abc", Dir: "/this/path/does/not/exist/claudenator-test"}
-	findRunning := func(string) (int, bool) { return 0, false }
+	findRunning := func(session.Session) (int, bool) { return 0, false }
 
 	_, err := Prepare(s, fakeProvider{}, findRunning, false, "")
 	if err == nil {
@@ -74,8 +76,8 @@ func TestPrepareMissingDirReturnsError(t *testing.T) {
 
 func TestPrepareForkSkipsConflictCheck(t *testing.T) {
 	s := session.Session{ID: "abc", Dir: t.TempDir()}
-	findRunning := func(id string) (int, bool) {
-		if id == "abc" {
+	findRunning := func(s session.Session) (int, bool) {
+		if s.ID == "abc" {
 			return 999, true // would be a conflict for plain resume
 		}
 		return 0, false
@@ -92,7 +94,7 @@ func TestPrepareForkSkipsConflictCheck(t *testing.T) {
 
 func TestPrepareForkBuildsForkArgv(t *testing.T) {
 	s := session.Session{ID: "abc", Dir: t.TempDir()}
-	findRunning := func(string) (int, bool) { return 0, false }
+	findRunning := func(session.Session) (int, bool) { return 0, false }
 
 	plan, err := Prepare(s, fakeProvider{}, findRunning, true, "")
 	if err != nil {
@@ -106,7 +108,7 @@ func TestPrepareForkBuildsForkArgv(t *testing.T) {
 
 func TestPrepareForkPassesNameToProvider(t *testing.T) {
 	s := session.Session{ID: "abc", Dir: t.TempDir()}
-	findRunning := func(string) (int, bool) { return 0, false }
+	findRunning := func(session.Session) (int, bool) { return 0, false }
 
 	plan, err := Prepare(s, fakeProvider{}, findRunning, true, "my-fork")
 	if err != nil {
@@ -115,5 +117,28 @@ func TestPrepareForkPassesNameToProvider(t *testing.T) {
 	want := []string{"claude", "--resume", "abc", "--fork-session", "--name", "my-fork"}
 	if !reflect.DeepEqual(plan.Argv, want) {
 		t.Fatalf("Argv = %v, want %v", plan.Argv, want)
+	}
+}
+
+type noForkProvider struct{}
+
+func (noForkProvider) List() ([]session.Session, error) { return nil, nil }
+func (noForkProvider) ResumeArgv(s session.Session, fork bool, name string) []string {
+	if fork {
+		return nil
+	}
+	return []string{"bin", "--resume", s.ID}
+}
+func (noForkProvider) Delete(s session.Session) error                     { return nil }
+func (noForkProvider) Restore(s session.Session) (session.Session, error) { return s, nil }
+func (noForkProvider) NewArgv(prompt string) []string                     { return []string{"claude"} }
+
+func TestPrepareForkReturnsErrorWhenProviderDoesNotSupportFork(t *testing.T) {
+	s := session.Session{ID: "abc", Dir: t.TempDir()}
+	findRunning := func(session.Session) (int, bool) { return 0, false }
+
+	_, err := Prepare(s, noForkProvider{}, findRunning, true, "")
+	if err == nil {
+		t.Fatalf("expected an error when ResumeArgv returns no argv for fork")
 	}
 }

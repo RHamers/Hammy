@@ -12,9 +12,9 @@ import (
 )
 
 // beginHandover lists the handover files available in the directory
-// currently being browsed. If there are none, it skips straight to the
-// prompt step with no file picked; otherwise it enters the pick mode so the
-// user can choose one (or "(none)").
+// currently being browsed. If there are none, it skips straight to the tool
+// picker (and from there to the prompt step) with no file picked; otherwise
+// it enters the pick mode so the user can choose one (or "(none)").
 func (m Model) beginHandover() (tea.Model, tea.Cmd) {
 	entries, err := handover.List(m.browseCurrent)
 	if err != nil {
@@ -22,7 +22,8 @@ func (m Model) beginHandover() (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	if len(entries) == 0 {
-		return m.beginHandoverPrompt("")
+		m.handoverPicked = ""
+		return m.beginToolPick(toolPickHandover)
 	}
 	m.err = ""
 	m.handoverEntries = entries
@@ -51,7 +52,8 @@ func (m Model) updateHandoverPickMode(keyMsg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if m.handoverCursor > 0 {
 			picked = m.handoverEntries[m.handoverCursor-1]
 		}
-		return m.beginHandoverPrompt(picked)
+		m.handoverPicked = picked
+		return m.beginToolPick(toolPickHandover)
 	}
 	return m, nil
 }
@@ -104,14 +106,13 @@ func (m Model) updateHandoverPromptMode(keyMsg tea.KeyMsg) (tea.Model, tea.Cmd) 
 			m.handoverPromptErr = "prompt is required"
 			return m, nil
 		}
+		provider, ok := m.providers[m.newSessionTool]
+		if !ok {
+			m.handoverPromptErr = fmt.Sprintf("no provider registered for %q", m.newSessionTool)
+			return m, nil
+		}
 		m.pendingResume = &resume.Plan{
-			// "--" stops a leading "-" in the prompt from being parsed as
-			// a claude CLI flag. The trailing space on the prompt ensures
-			// the argv value can never be byte-identical to a registered
-			// claude subcommand name (e.g. "mcp", "update"), which "--"
-			// alone does not prevent; a trailing space is invisible to
-			// Claude reading it as a chat message.
-			Argv: []string{"claude", "--", composeHandoverPrompt(typed, m.handoverPicked) + " "},
+			Argv: provider.NewArgv(composeHandoverPrompt(typed, m.handoverPicked)),
 			Dir:  m.browseCurrent,
 		}
 		return m, tea.Quit

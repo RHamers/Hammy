@@ -6,6 +6,8 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/RHamers/claudenator/internal/session"
+	"github.com/RHamers/claudenator/internal/session/claudecode"
+	"github.com/RHamers/claudenator/internal/session/opencode"
 )
 
 func pressRunes(m Model, s string) Model {
@@ -81,6 +83,49 @@ func TestApplyFilterAssignsTiersInPriorityOrder(t *testing.T) {
 		if kinds[id] != k {
 			t.Fatalf("%s: expected tier %v, got %v", id, k, kinds[id])
 		}
+	}
+}
+
+func TestApplyFilterMatchesToolByFullProviderID(t *testing.T) {
+	all := []session.Session{
+		{ID: "a", Dir: "/x", Provider: claudecode.ProviderName},
+		{ID: "b", Dir: "/y", Provider: opencode.ProviderName},
+	}
+	result, kinds := applyFilter(all, "opencode")
+	if len(result) != 1 || result[0].ID != "b" || kinds["b"] != matchTool {
+		t.Fatalf("expected only session b matched as tool, got %+v / %+v", result, kinds)
+	}
+}
+
+func TestApplyFilterMatchesToolByNoHyphenAlias(t *testing.T) {
+	all := []session.Session{
+		{ID: "a", Dir: "/x", Provider: claudecode.ProviderName},
+		{ID: "b", Dir: "/y", Provider: opencode.ProviderName},
+	}
+	result, kinds := applyFilter(all, "claudecode")
+	if len(result) != 1 || result[0].ID != "a" || kinds["a"] != matchTool {
+		t.Fatalf("expected only session a matched as tool, got %+v / %+v", result, kinds)
+	}
+}
+
+func TestApplyFilterMatchesToolByShortCode(t *testing.T) {
+	all := []session.Session{
+		{ID: "a", Dir: "/x", Provider: claudecode.ProviderName},
+		{ID: "b", Dir: "/y", Provider: opencode.ProviderName},
+	}
+	result, kinds := applyFilter(all, "cc")
+	if len(result) != 1 || result[0].ID != "a" || kinds["a"] != matchTool {
+		t.Fatalf("expected only session a matched as tool via short code, got %+v / %+v", result, kinds)
+	}
+}
+
+func TestApplyFilterToolMatchLosesToPathMatch(t *testing.T) {
+	all := []session.Session{
+		{ID: "a", Dir: "/home/user/opencode-project", Provider: claudecode.ProviderName},
+	}
+	_, kinds := applyFilter(all, "opencode")
+	if kinds["a"] != matchPath {
+		t.Fatalf("expected path match to take priority over tool match, got %v", kinds["a"])
 	}
 }
 

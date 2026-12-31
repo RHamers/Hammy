@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/RHamers/claudenator/internal/session"
-	"github.com/RHamers/claudenator/internal/trash"
 	tea "github.com/charmbracelet/bubbletea"
 )
 
@@ -20,8 +19,8 @@ func testSessions() []session.Session {
 
 func newTestModel() Model {
 	providers := map[string]session.Provider{}
-	findRunning := func(string) (int, bool) { return 0, false }
-	return New(testSessions(), providers, trash.Store{}, findRunning, "/tmp")
+	findRunning := func(session.Session) (int, bool) { return 0, false }
+	return New(testSessions(), providers, findRunning, "/tmp")
 }
 
 func pressRune(m Model, r rune) Model {
@@ -111,11 +110,11 @@ func TestRowsForPrefersNameOverFirstMessageWhenSet(t *testing.T) {
 		{ID: "b", Dir: "/dir-b", FirstMessage: "short prompt"},
 	}
 	rows := rowsFor(sessions, nil)
-	if rows[0][5] != "auth-refactor" {
-		t.Fatalf("expected named session to show its name, got %q", rows[0][5])
+	if rows[0][6] != "auth-refactor" {
+		t.Fatalf("expected named session to show its name, got %q", rows[0][6])
 	}
-	if rows[1][5] != "short prompt" {
-		t.Fatalf("expected unnamed session to fall back to first message, got %q", rows[1][5])
+	if rows[1][6] != "short prompt" {
+		t.Fatalf("expected unnamed session to fall back to first message, got %q", rows[1][6])
 	}
 }
 
@@ -123,8 +122,8 @@ func TestRowsForShowsMatchBadge(t *testing.T) {
 	sessions := []session.Session{{ID: "a", Dir: "/dir-a"}, {ID: "b", Dir: "/dir-b"}}
 	kinds := map[string]matchKind{"a": matchName}
 	rows := rowsFor(sessions, kinds)
-	if rows[0][1] != "name" || rows[1][1] != "" {
-		t.Fatalf("unexpected badges: %q / %q", rows[0][1], rows[1][1])
+	if rows[0][2] != "name" || rows[1][2] != "" {
+		t.Fatalf("unexpected badges: %q / %q", rows[0][2], rows[1][2])
 	}
 }
 
@@ -135,7 +134,7 @@ func TestFilterTierOrderSurvivesSortColumn(t *testing.T) {
 		{ID: "name", Dir: "/zzz-name", Name: "MMOA", LastActive: now.Add(-3 * time.Hour)},
 		{ID: "text", Dir: "/mmm-text", LastMessage: "MMOA notes", LastActive: now.Add(-2 * time.Hour)},
 	}
-	m := New(sessions, nil, trash.Store{}, func(string) (int, bool) { return 0, false }, "/tmp")
+	m := New(sessions, nil, func(session.Session) (int, bool) { return 0, false }, "/tmp")
 	m = pressRune(m, '/')
 	m = pressRunes(m, "MMOA")
 	if m.visible[0].ID != "name" {
@@ -167,18 +166,18 @@ func TestRowsForShowsFirstMessageSummaryTruncated(t *testing.T) {
 		{ID: "b", Dir: "/dir-b", FirstMessage: "short prompt"},
 	}
 	rows := rowsFor(sessions, nil)
-	if got := rows[0][5]; len([]rune(got)) != 40 || got[len(got)-3:] != "…" {
+	if got := rows[0][6]; len([]rune(got)) != 40 || got[len(got)-3:] != "…" {
 		t.Fatalf("expected long first message truncated to 40 runes with ellipsis, got %q (len %d)", got, len([]rune(got)))
 	}
-	if rows[1][5] != "short prompt" {
-		t.Fatalf("expected short first message unchanged, got %q", rows[1][5])
+	if rows[1][6] != "short prompt" {
+		t.Fatalf("expected short first message unchanged, got %q", rows[1][6])
 	}
 }
 
 func TestNavigationOnEmptyListDoesNotPanic(t *testing.T) {
 	providers := map[string]session.Provider{}
-	findRunning := func(string) (int, bool) { return 0, false }
-	m := New(nil, providers, trash.Store{}, findRunning, "/tmp")
+	findRunning := func(session.Session) (int, bool) { return 0, false }
+	m := New(nil, providers, findRunning, "/tmp")
 	m = pressRune(m, 'j')
 	m = pressRune(m, 'k')
 	_ = m.selected() // must not panic

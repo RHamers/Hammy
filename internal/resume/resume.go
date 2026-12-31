@@ -20,18 +20,24 @@ type Plan struct {
 
 // Prepare validates that s.Dir still exists and checks findRunning for a
 // process already attached to this session. It performs no side effects.
-func Prepare(s session.Session, provider session.Provider, findRunning func(sessionID string) (pid int, found bool), fork bool, name string) (*Plan, error) {
+// It returns an error if the provider produces no resume argv (for example,
+// when it does not support forking).
+func Prepare(s session.Session, provider session.Provider, findRunning func(s session.Session) (pid int, found bool), fork bool, name string) (*Plan, error) {
 	if _, err := os.Stat(s.Dir); err != nil {
 		return nil, fmt.Errorf("claudenator: directory no longer exists: %s", s.Dir)
 	}
-	plan := &Plan{
-		Argv: provider.ResumeArgv(s, fork, name),
-		Dir:  s.Dir,
+	argv := provider.ResumeArgv(s, fork, name)
+	if len(argv) == 0 {
+		if fork {
+			return nil, fmt.Errorf("claudenator: this provider does not support forking a session")
+		}
+		return nil, fmt.Errorf("claudenator: provider returned no resume command")
 	}
+	plan := &Plan{Argv: argv, Dir: s.Dir}
 	if fork {
 		return plan, nil
 	}
-	if pid, found := findRunning(s.ID); found {
+	if pid, found := findRunning(s); found {
 		plan.ConflictPID = pid
 	}
 	return plan, nil

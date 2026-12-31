@@ -1,13 +1,16 @@
 # claudenator
 
-A terminal UI for managing [Claude Code](https://claude.com/claude-code)
-sessions across every project directory on your machine — list them, resume
-one, start a fresh one in a directory you pick, and clean up the ones you
-don't need anymore.
+A terminal UI for managing [Claude Code](https://claude.com/claude-code) and
+[OpenCode](https://opencode.ai) sessions across every project directory on
+your machine — list them, resume one, start a fresh one in a directory you
+pick, and clean up the ones you don't need anymore. A "Tool" column (`CC` /
+`OC`) shows which tool each row belongs to when both are present.
 
-Claude Code's own `--resume`/`/resume` only sees sessions from the current
-working directory. claudenator scans `~/.claude/projects/**` so you get one
-list across all of them.
+Neither tool's own resume command sees sessions outside the current working
+directory (Claude Code's `--resume`/`/resume` is scoped to the current
+project; OpenCode has no cross-directory session picker at all).
+claudenator scans `~/.claude/projects/**` and OpenCode's own SQLite database
+so you get one list across every project, for every supported tool.
 
 ## Install
 
@@ -37,8 +40,8 @@ your `PATH`.
 
 ## Usage
 
-Run `claudenator` from anywhere; it lists every Claude Code session found on
-the machine, most recently active first.
+Run `claudenator` from anywhere; it lists every Claude Code and OpenCode
+session found on the machine, most recently active first.
 
 | Key | Action |
 |---|---|
@@ -46,11 +49,12 @@ the machine, most recently active first.
 | `gg` / `G` | Jump to top / bottom |
 | `h` / `l` | Move focus between the list and the preview pane |
 | `s` | Cycle sort column |
-| `/` or `f` | Filter (fuzzy match on dir/branch/name/first prompt/last message; exact matches rank first and a Match column shows why) |
+| `/` or `f` | Filter (fuzzy match on dir/branch/name/first prompt/last message/tool; exact matches rank first and a Match column shows why — e.g. type `opencode`, `claudecode`, `cc` or `oc` to narrow to one tool) |
 | `enter` | Resume the selected session, in its original directory |
-| `n` | Start a new session — browse down from the directory claudenator was launched in, `enter` to launch there |
+| `n` | Start a new session — browse down from the directory claudenator was launched in, `enter` to pick a tool and launch there |
 | `d` | Soft-delete the selected session (`y`/`n` to confirm) |
 | `u` | Undo the last delete |
+| `F` | Fork the selected session under a new name (not supported for OpenCode sessions) |
 | `q` / `ctrl+c` | Quit |
 
 Run `claudenator --version` (or `-v`) to print the build's commit SHA
@@ -61,20 +65,21 @@ Run `claudenator install-skills` once to install the handover skill to
 `~/.claude/skills/handover/`.
 
 Resuming (or starting a new session) replaces the claudenator process with
-`claude`, inheriting the current terminal — quitting Claude Code drops you
-back into your shell, not back into claudenator.
+the chosen tool's CLI (`claude` or `opencode`), inheriting the current
+terminal — quitting it drops you back into your shell, not back into
+claudenator.
 
 ### New-session browser (`n`)
 
 - `j`/`k` move the selection, `l` descends into the highlighted subdirectory,
   `h` goes back up a level — never above the directory claudenator was
   started from.
-- `enter` launches a new `claude` session in whatever directory is currently
-  being viewed.
+- `enter` opens the tool picker (Claude Code or OpenCode), then launches a
+  new session in whatever directory is currently being viewed.
 - `H` starts a new session seeded from a handover file. It lists any
   `.claudenator/handovers/*.md` files in the directory being viewed; pick one
-  (or `(none)`) and type an opening line, and the session launches with that
-  line plus a reference to the file.
+  (or `(none)`), then pick a tool, then type an opening line — the session
+  launches with that line plus a reference to the file.
 - `esc` cancels back to the session list.
 
 Handover files are written by the `handover` skill to
@@ -83,9 +88,18 @@ so they are never committed.
 
 ### Soft delete
 
-`d` moves a session's file to `~/.claudenator/trash/` instead of deleting it
-outright; entries older than 30 days are pruned on startup. `u` restores the
-most recently deleted session (this run only).
+`d` soft-deletes the selected session instead of destroying it outright;
+entries older than 30 days are pruned on startup. `u` restores the most
+recently deleted session (this run only).
+
+For a Claude Code session, `d` simply moves its file to
+`~/.claudenator/trash/`; `u` moves it back. For an OpenCode session, there
+is no local file to move — claudenator instead asks the `opencode` CLI to
+export the session's full content to `~/.claudenator/trash/opencode/`
+before telling it to delete the live session, and `u` re-imports that
+export via the CLI. Both paths end up at the same place (an undo-able
+soft delete), but the OpenCode one depends on the `opencode` binary being
+on `PATH` and briefly shells out to it.
 
 ## Development
 
