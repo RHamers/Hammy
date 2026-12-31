@@ -4,7 +4,18 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/RHamers/claudenator/internal/session"
 )
+
+type fakeProvider struct{ flag string }
+
+func (f fakeProvider) List() ([]session.Session, error) { return nil, nil }
+func (f fakeProvider) ResumeArgv(s session.Session, fork bool, name string) []string {
+	return []string{"bin", f.flag, s.ID}
+}
+func (f fakeProvider) Delete(s session.Session) error                     { return nil }
+func (f fakeProvider) Restore(s session.Session) (session.Session, error) { return s, nil }
 
 func writeCmdline(t *testing.T, procRoot, pid string, argv []string) {
 	t.Helper()
@@ -21,30 +32,52 @@ func writeCmdline(t *testing.T, procRoot, pid string, argv []string) {
 	}
 }
 
-func TestFindResumeProcessFound(t *testing.T) {
+func TestFindRunningSessionFoundWithResumeFlag(t *testing.T) {
 	root := t.TempDir()
 	writeCmdline(t, root, "123", []string{"claude", "--resume", "abc-123"})
 	writeCmdline(t, root, "456", []string{"some-other-process"})
 
-	pid, found := FindResumeProcess(root, "abc-123")
+	pid, found := FindRunningSession(root, fakeProvider{flag: "--resume"}, session.Session{ID: "abc-123"})
 	if !found || pid != 123 {
 		t.Fatalf("expected pid=123 found=true, got pid=%d found=%v", pid, found)
 	}
 }
 
-func TestFindResumeProcessNotFound(t *testing.T) {
+func TestFindRunningSessionFoundWithSessionFlag(t *testing.T) {
+	root := t.TempDir()
+	writeCmdline(t, root, "789", []string{"opencode", "--session", "ses_abc"})
+
+	pid, found := FindRunningSession(root, fakeProvider{flag: "--session"}, session.Session{ID: "ses_abc"})
+	if !found || pid != 789 {
+		t.Fatalf("expected pid=789 found=true, got pid=%d found=%v", pid, found)
+	}
+}
+
+func TestFindRunningSessionFlagsDoNotCrossMatch(t *testing.T) {
+	root := t.TempDir()
+	// Running process is a Claude Code resume, but we're checking for an
+	// OpenCode-shaped match against the same ID — must not match.
+	writeCmdline(t, root, "123", []string{"claude", "--resume", "shared-id"})
+
+	_, found := FindRunningSession(root, fakeProvider{flag: "--session"}, session.Session{ID: "shared-id"})
+	if found {
+		t.Fatalf("expected no match: process has --resume, provider expects --session")
+	}
+}
+
+func TestFindRunningSessionNotFound(t *testing.T) {
 	root := t.TempDir()
 	writeCmdline(t, root, "456", []string{"some-other-process"})
 
-	_, found := FindResumeProcess(root, "abc-123")
+	_, found := FindRunningSession(root, fakeProvider{flag: "--resume"}, session.Session{ID: "abc-123"})
 	if found {
 		t.Fatalf("expected found=false")
 	}
 }
 
-func TestFindResumeProcessEmptyProcRoot(t *testing.T) {
-	root := t.TempDir() // no entries at all
-	_, found := FindResumeProcess(root, "abc-123")
+func TestFindRunningSessionEmptyProcRoot(t *testing.T) {
+	root := t.TempDir()
+	_, found := FindRunningSession(root, fakeProvider{flag: "--resume"}, session.Session{ID: "abc-123"})
 	if found {
 		t.Fatalf("expected found=false on empty procfs")
 	}

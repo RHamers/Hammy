@@ -101,7 +101,7 @@ func main() {
 	}
 
 	findRunning := func(id string) (int, bool) {
-		return procscan.FindResumeProcess("/proc", id)
+		return procscan.FindRunningSession("/proc", providers[claudecode.ProviderName], session.Session{ID: id})
 	}
 
 	for i := range sessions {
