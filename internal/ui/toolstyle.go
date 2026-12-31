@@ -10,6 +10,14 @@ var toolLabels = map[string]string{
 	opencode.ProviderName:   "OC",
 }
 
+// toolDisplayNames maps a provider to the human-readable name shown in the
+// tool picker (e.g. "Claude Code"), as opposed to toolLabels' compact table
+// cell ("CC").
+var toolDisplayNames = map[string]string{
+	claudecode.ProviderName: "Claude Code",
+	opencode.ProviderName:   "OpenCode",
+}
+
 // toolAliases maps a provider to extra strings (besides its own ID) that
 // the "/" filter should also match against, so typing the no-hyphen name
 // or the Tool column's short code narrows the table to one tool.

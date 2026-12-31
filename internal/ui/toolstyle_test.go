@@ -23,3 +23,12 @@ func TestToolCellUnknownProviderFallsBackToQuestionMark(t *testing.T) {
 		t.Fatalf("expected fallback %q to contain ?, got %q", "?", got)
 	}
 }
+
+func TestToolDisplayNamesKnownProviders(t *testing.T) {
+	if toolDisplayNames[claudecode.ProviderName] != "Claude Code" {
+		t.Fatalf("got %q", toolDisplayNames[claudecode.ProviderName])
+	}
+	if toolDisplayNames[opencode.ProviderName] != "OpenCode" {
+		t.Fatalf("got %q", toolDisplayNames[opencode.ProviderName])
+	}
+}

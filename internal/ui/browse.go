@@ -8,7 +8,6 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/RHamers/claudenator/internal/browse"
-	"github.com/RHamers/claudenator/internal/resume"
 )
 
 // beginBrowse enters browse mode, rooted at the directory claudenator was
@@ -71,8 +70,7 @@ func (m Model) updateBrowseMode(keyMsg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			}
 		}
 	case "enter":
-		m.pendingResume = &resume.Plan{Argv: []string{"claude"}, Dir: m.browseCurrent}
-		return m, tea.Quit
+		return m.beginToolPick(toolPickPlain)
 	case "H":
 		return m.beginHandover()
 	}

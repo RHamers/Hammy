@@ -18,7 +18,6 @@ import (
 )
 
 const ProviderName = "opencode"
-const Label = "OpenCode"
 
 // opTimeout bounds every shell-out to the opencode CLI in Delete/Restore, so
 // a hung `opencode serve`/background service can't freeze the whole TUI

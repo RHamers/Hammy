@@ -24,6 +24,7 @@ const (
 	modeForkName
 	modeHandoverPick
 	modeHandoverPrompt
+	modeToolPick
 )
 
 type focusPane int
@@ -64,6 +65,10 @@ type Model struct {
 	handoverPicked      string
 	handoverPromptInput textinput.Model
 	handoverPromptErr   string
+
+	toolPickKind   toolPickKind
+	toolPickCursor int
+	newSessionTool string
 }
 
 func columns() []table.Column {
@@ -216,6 +221,8 @@ func (m Model) dispatchKey(keyMsg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m.updateHandoverPickMode(keyMsg)
 	case modeHandoverPrompt:
 		return m.updateHandoverPromptMode(keyMsg)
+	case modeToolPick:
+		return m.updateToolPickMode(keyMsg)
 	default:
 		return m.updateNormalMode(keyMsg)
 	}
@@ -457,6 +464,9 @@ func (m Model) View() string {
 	}
 	if m.mode == modeHandoverPrompt {
 		return m.handoverPromptView()
+	}
+	if m.mode == modeToolPick {
+		return m.toolPickView()
 	}
 
 	view := m.table.View() + "\n" + m.preview.View()

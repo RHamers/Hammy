@@ -1,27 +1,24 @@
 package ui
 
 import (
-	"os"
 	"path/filepath"
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/RHamers/claudenator/internal/session"
+	"github.com/RHamers/claudenator/internal/session/claudecode"
+	"github.com/RHamers/claudenator/internal/session/opencode"
 )
 
 // newBrowseTestModel builds a model rooted (for browsing purposes) at a
 // temp directory containing a child "sub" which itself contains "nested".
 func newBrowseTestModel(t *testing.T) (Model, string) {
 	t.Helper()
-	root := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(root, "sub", "nested"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	providers := map[string]session.Provider{}
-	findRunning := func(session.Session) (int, bool) { return 0, false }
-	m := New(nil, providers, findRunning, root)
-	return m, root
+	return newBrowseTestModelWithProviders(t, map[string]session.Provider{
+		claudecode.ProviderName: stubProvider{},
+		opencode.ProviderName:   stubOpenCodeProvider{},
+	})
 }
 
 func TestNKeyEntersBrowseModeAtLaunchDir(t *testing.T) {
@@ -80,9 +77,14 @@ func TestEnterInBrowseModeSetsPendingResumeAndQuits(t *testing.T) {
 	m = pressRune(m, 'n')
 	m = pressRune(m, 'l') // descend into "sub"
 
-	updated, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	m = updated.(Model)
+	if m.mode != modeToolPick || m.toolPickKind != toolPickPlain {
+		t.Fatalf("expected modeToolPick/toolPickPlain, got mode=%v kind=%v", m.mode, m.toolPickKind)
+	}
 
+	updated, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter}) // pick claude-code (cursor 0, alphabetical)
+	m = updated.(Model)
 	if cmd == nil {
 		t.Fatalf("expected tea.Quit command")
 	}
@@ -96,6 +98,34 @@ func TestEnterInBrowseModeSetsPendingResumeAndQuits(t *testing.T) {
 	}
 	if len(plan.Argv) == 0 || plan.Argv[0] != "claude" {
 		t.Fatalf("expected argv to start with claude, got %v", plan.Argv)
+	}
+}
+
+func TestToolPickPlainFlowSelectsOpenCode(t *testing.T) {
+	m, root := newBrowseTestModel(t)
+	m = pressRune(m, 'n')
+	m = pressRune(m, 'l') // descend into "sub"
+
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = updated.(Model)
+	if m.mode != modeToolPick || m.toolPickKind != toolPickPlain {
+		t.Fatalf("expected modeToolPick/toolPickPlain, got mode=%v kind=%v", m.mode, m.toolPickKind)
+	}
+
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'j'}}) // move from claude-code to opencode
+	m = updated.(Model)
+	updated, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = updated.(Model)
+	if cmd == nil {
+		t.Fatalf("expected tea.Quit command")
+	}
+	plan := m.PendingResume()
+	if plan == nil || len(plan.Argv) == 0 || plan.Argv[0] != "opencode" {
+		t.Fatalf("expected an opencode launch, got %+v", plan)
+	}
+	wantDir := filepath.Join(root, "sub")
+	if plan.Dir != wantDir {
+		t.Fatalf("expected plan.Dir %q, got %q", wantDir, plan.Dir)
 	}
 }
 

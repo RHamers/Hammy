@@ -79,6 +79,8 @@ back into your shell, not back into claudenator.
   `.claudenator/handovers/*.md` files in the directory being viewed; pick one
   (or `(none)`) and type an opening line, and the session launches with that
   line plus a reference to the file.
+- After picking a directory (and, with `H`, a handover file), pick a tool
+  (Claude Code or OpenCode) before launch.
 - `esc` cancels back to the session list.
 
 Handover files are written by the `handover` skill to
