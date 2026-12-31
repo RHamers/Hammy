@@ -17,6 +17,7 @@ func (p fakeAggregateProvider) ResumeArgv(s session.Session, fork bool, name str
 }
 func (p fakeAggregateProvider) Delete(s session.Session) error                     { return nil }
 func (p fakeAggregateProvider) Restore(s session.Session) (session.Session, error) { return s, nil }
+func (p fakeAggregateProvider) NewArgv(prompt string) []string                     { return []string{"claude"} }
 
 func TestAggregateSessionsMergesProviders(t *testing.T) {
 	providers := map[string]session.Provider{

@@ -166,6 +166,13 @@ func (p *Provider) ResumeArgv(s session.Session, fork bool, name string) []strin
 	return argv
 }
 
+func (p *Provider) NewArgv(prompt string) []string {
+	if prompt == "" {
+		return []string{"claude"}
+	}
+	return []string{"claude", "--", prompt + " "}
+}
+
 func (p *Provider) Delete(s session.Session) error {
 	return p.Trash.Move(s)
 }

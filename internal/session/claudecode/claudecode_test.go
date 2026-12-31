@@ -235,3 +235,21 @@ func TestPruneForwardsToTrashStore(t *testing.T) {
 		t.Fatalf("expected pruned file gone")
 	}
 }
+
+func TestNewArgvWithNoPromptLaunchesPlainClaude(t *testing.T) {
+	p := New("", trash.Store{})
+	got := p.NewArgv("")
+	want := []string{"claude"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+}
+
+func TestNewArgvWithPromptSeedsItGuarded(t *testing.T) {
+	p := New("", trash.Store{})
+	got := p.NewArgv("hey continue")
+	want := []string{"claude", "--", "hey continue "}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+}

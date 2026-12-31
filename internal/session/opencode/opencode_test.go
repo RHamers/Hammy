@@ -546,3 +546,21 @@ func TestDeleteExportsThenDeletesOnMatchingID(t *testing.T) {
 		t.Fatalf("expected trash dir mode 0700, got %o", perm)
 	}
 }
+
+func TestNewArgvWithNoPromptLaunchesPlainOpenCode(t *testing.T) {
+	p := New("", "")
+	got := p.NewArgv("")
+	want := []string{"opencode"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+}
+
+func TestNewArgvWithPromptSeedsItAsOneArgvElement(t *testing.T) {
+	p := New("", "")
+	got := p.NewArgv("-weird prompt=with stuff")
+	want := []string{"opencode", "--prompt=-weird prompt=with stuff"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+}

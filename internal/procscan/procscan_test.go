@@ -16,6 +16,7 @@ func (f fakeProvider) ResumeArgv(s session.Session, fork bool, name string) []st
 }
 func (f fakeProvider) Delete(s session.Session) error                     { return nil }
 func (f fakeProvider) Restore(s session.Session) (session.Session, error) { return s, nil }
+func (f fakeProvider) NewArgv(prompt string) []string                     { return []string{"claude"} }
 
 func writeCmdline(t *testing.T, procRoot, pid string, argv []string) {
 	t.Helper()

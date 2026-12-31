@@ -24,6 +24,12 @@ func (stubProvider) ResumeArgv(s session.Session, fork bool, name string) []stri
 }
 func (stubProvider) Delete(s session.Session) error                     { return nil }
 func (stubProvider) Restore(s session.Session) (session.Session, error) { return s, nil }
+func (stubProvider) NewArgv(prompt string) []string {
+	if prompt == "" {
+		return []string{"claude"}
+	}
+	return []string{"claude", "--", prompt + " "}
+}
 
 func newResumeTestModel(t *testing.T, findRunning func(session.Session) (int, bool)) Model {
 	t.Helper()

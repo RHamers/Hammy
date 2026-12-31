@@ -18,4 +18,8 @@ type Provider interface {
 	// provider-assigned ID). Callers must use the returned Session, not
 	// the one they passed to Delete.
 	Restore(s Session) (Session, error)
+	// NewArgv returns the argv to launch a brand-new session. An empty
+	// prompt starts an empty interactive session; a non-empty prompt
+	// seeds it as the opening message.
+	NewArgv(prompt string) []string
 }

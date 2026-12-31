@@ -22,6 +22,7 @@ func (fakeProvider) ResumeArgv(s session.Session, fork bool, name string) []stri
 }
 func (fakeProvider) Delete(s session.Session) error                     { return nil }
 func (fakeProvider) Restore(s session.Session) (session.Session, error) { return s, nil }
+func (fakeProvider) NewArgv(prompt string) []string                     { return []string{"claude"} }
 
 func TestPrepareNoConflict(t *testing.T) {
 	s := session.Session{ID: "abc", Dir: t.TempDir()}
@@ -130,6 +131,7 @@ func (noForkProvider) ResumeArgv(s session.Session, fork bool, name string) []st
 }
 func (noForkProvider) Delete(s session.Session) error                     { return nil }
 func (noForkProvider) Restore(s session.Session) (session.Session, error) { return s, nil }
+func (noForkProvider) NewArgv(prompt string) []string                     { return []string{"claude"} }
 
 func TestPrepareForkReturnsErrorWhenProviderDoesNotSupportFork(t *testing.T) {
 	s := session.Session{ID: "abc", Dir: t.TempDir()}

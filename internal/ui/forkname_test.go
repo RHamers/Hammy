@@ -171,6 +171,7 @@ func (noForkStubProvider) ResumeArgv(s session.Session, fork bool, name string) 
 }
 func (noForkStubProvider) Delete(s session.Session) error                     { return nil }
 func (noForkStubProvider) Restore(s session.Session) (session.Session, error) { return s, nil }
+func (noForkStubProvider) NewArgv(prompt string) []string                     { return []string{"claude"} }
 
 func TestForkWithUnsupportedProviderShowsErrorNotQuit(t *testing.T) {
 	dir := t.TempDir()

@@ -108,6 +108,13 @@ func (p *Provider) ResumeArgv(s session.Session, fork bool, name string) []strin
 	return []string{"opencode", "--session", s.ID}
 }
 
+func (p *Provider) NewArgv(prompt string) []string {
+	if prompt == "" {
+		return []string{"opencode"}
+	}
+	return []string{"opencode", "--prompt=" + prompt}
+}
+
 func (p *Provider) Prune(maxAge time.Duration, now time.Time) error {
 	matches, err := filepath.Glob(filepath.Join(p.TrashDir, "*.json"))
 	if err != nil {
