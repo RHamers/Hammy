@@ -36,6 +36,8 @@ const (
 )
 
 type Model struct {
+	width         int
+	height        int
 	all           []session.Session
 	visible       []session.Session
 	matchKinds    map[string]matchKind
@@ -124,9 +126,22 @@ func New(sessions []session.Session, providers map[string]session.Provider, find
 	m.handoverPromptInput.ShowLineNumbers = false
 	m.handoverPromptInput.SetWidth(76)
 	m.handoverPromptInput.SetHeight(5)
-	m.preview = viewport.New(80, 6)
+	m.preview = viewport.New(0, 0)
+	m.width = defaultTermWidth
+	m.height = defaultTermHeight
+	m.applyBrowserLayout()
 	m.refreshPreview()
 	return m
+}
+
+// applyBrowserLayout resizes the session table and the "last message"
+// preview to fit m.width/m.height, called on every window-size change and
+// once from New() with the starting default.
+func (m *Model) applyBrowserLayout() {
+	tableHeight, previewHeight := browserLayout(m.height)
+	m.table.SetHeight(tableHeight)
+	m.preview.Width = m.width
+	m.preview.Height = previewHeight
 }
 
 func (m Model) selected() session.Session {
@@ -140,6 +155,12 @@ func (m Model) selected() session.Session {
 func (m Model) Init() tea.Cmd { return nil }
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if sizeMsg, ok := msg.(tea.WindowSizeMsg); ok {
+		m.width = sizeMsg.Width
+		m.height = sizeMsg.Height
+		m.applyBrowserLayout()
+		return m, nil
+	}
 	keyMsg, ok := msg.(tea.KeyMsg)
 	if !ok {
 		return m, nil
