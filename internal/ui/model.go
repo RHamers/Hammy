@@ -378,10 +378,14 @@ func (m Model) undo() (tea.Model, tea.Cmd) {
 	provider, ok := m.providers[s.Provider]
 	if !ok {
 		m.err = fmt.Sprintf("no provider registered for %q", s.Provider)
+		m.undoStack.Push(s)
 		return m, nil
 	}
 	restored, err := provider.Restore(s)
 	if err != nil {
+		// Restore failed — put s back on the stack so the user can retry
+		// with another 'u' instead of losing the undo permanently.
+		m.undoStack.Push(s)
 		m.err = err.Error()
 		return m, nil
 	}

@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -200,5 +201,81 @@ func TestUndoWithNothingDeletedIsSafeNoop(t *testing.T) {
 	}
 	if m.err != "" {
 		t.Fatalf("expected no error, got %q", m.err)
+	}
+}
+
+// failRestoreProvider wraps a real claudecode.Provider but makes Restore
+// fail (or succeed, once fail is flipped to false) without touching the
+// underlying trash store — used to exercise undo()'s handling of a failed
+// Restore without a real provider failure mode to hook into.
+type failRestoreProvider struct {
+	*claudecode.Provider
+	fail         bool
+	restoreCalls int
+}
+
+func (f *failRestoreProvider) Restore(s session.Session) (session.Session, error) {
+	f.restoreCalls++
+	if f.fail {
+		return session.Session{}, fmt.Errorf("simulated restore failure")
+	}
+	return f.Provider.Restore(s)
+}
+
+func TestUndoPushesSessionBackOntoStackWhenRestoreFails(t *testing.T) {
+	projectsRoot := t.TempDir()
+	projDir := filepath.Join(projectsRoot, "-home-user-proj")
+	if err := os.MkdirAll(projDir, 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	sessionPath := filepath.Join(projDir, "66666666-6666-6666-6666-666666666666.jsonl")
+	content := `{"type":"system","cwd":"/home/user/proj","sessionId":"66666666-6666-6666-6666-666666666666","timestamp":"2026-10-01T10:00:00Z"}`
+	if err := os.WriteFile(sessionPath, []byte(content), 0o644); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+
+	trashDir := t.TempDir()
+	base := claudecode.New(projectsRoot, trash.Store{Dir: trashDir})
+	sessions, err := base.List()
+	if err != nil || len(sessions) != 1 {
+		t.Fatalf("List: %v, %d sessions", err, len(sessions))
+	}
+
+	provider := &failRestoreProvider{Provider: base, fail: true}
+	providers := map[string]session.Provider{claudecode.ProviderName: provider}
+	findRunning := func(session.Session) (int, bool) { return 0, false }
+	m := New(sessions, providers, findRunning, "/tmp")
+
+	m = pressRune(m, 'd')
+	m = pressRune(m, 'y')
+	if len(m.visible) != 0 {
+		t.Fatalf("expected session removed from visible after delete, got %d", len(m.visible))
+	}
+
+	// First undo attempt: Restore fails. The entry must not be lost from
+	// the undo stack — retrying 'u' again must still attempt a restore.
+	m = pressRune(m, 'u')
+	if m.err == "" {
+		t.Fatalf("expected an inline error when Restore fails")
+	}
+	if provider.restoreCalls != 1 {
+		t.Fatalf("expected Restore called once, got %d", provider.restoreCalls)
+	}
+	if len(m.visible) != 0 {
+		t.Fatalf("expected session still absent after failed restore, got %d visible", len(m.visible))
+	}
+
+	// Retry: Restore now succeeds, proving the undo-stack entry survived
+	// the earlier failure instead of being popped and lost.
+	provider.fail = false
+	m = pressRune(m, 'u')
+	if provider.restoreCalls != 2 {
+		t.Fatalf("expected Restore called again on retry, got %d calls", provider.restoreCalls)
+	}
+	if len(m.visible) != 1 {
+		t.Fatalf("expected session restored on retry, got %d visible", len(m.visible))
+	}
+	if _, err := os.Stat(sessionPath); err != nil {
+		t.Fatalf("expected original file restored on retry: %v", err)
 	}
 }
