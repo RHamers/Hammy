@@ -6,6 +6,7 @@ import (
 	"sort"
 
 	"github.com/charmbracelet/bubbles/table"
+	"github.com/charmbracelet/bubbles/textarea"
 	"github.com/charmbracelet/bubbles/textinput"
 	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
@@ -63,7 +64,7 @@ type Model struct {
 	handoverEntries     []string
 	handoverCursor      int
 	handoverPicked      string
-	handoverPromptInput textinput.Model
+	handoverPromptInput textarea.Model
 	handoverPromptErr   string
 
 	toolPickKind   toolPickKind
@@ -119,8 +120,10 @@ func New(sessions []session.Session, providers map[string]session.Provider, find
 	m.filterInput.Prompt = "Filter: "
 	m.forkNameInput = textinput.New()
 	m.forkNameInput.Prompt = "Name: "
-	m.handoverPromptInput = textinput.New()
-	m.handoverPromptInput.Prompt = "Prompt: "
+	m.handoverPromptInput = textarea.New()
+	m.handoverPromptInput.ShowLineNumbers = false
+	m.handoverPromptInput.SetWidth(76)
+	m.handoverPromptInput.SetHeight(5)
 	m.preview = viewport.New(80, 6)
 	m.refreshPreview()
 	return m

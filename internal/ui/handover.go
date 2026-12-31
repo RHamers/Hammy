@@ -123,7 +123,7 @@ func (m Model) updateHandoverPromptMode(keyMsg tea.KeyMsg) (tea.Model, tea.Cmd) 
 }
 
 func (m Model) handoverPromptView() string {
-	body := "New session with handover\n\n" + m.handoverPromptInput.View()
+	body := "New session with handover\n\nPrompt:\n" + m.handoverPromptInput.View()
 	if m.handoverPromptErr != "" {
 		body += "\n" + m.handoverPromptErr
 	}
