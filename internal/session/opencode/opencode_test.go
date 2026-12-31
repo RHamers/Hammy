@@ -2,11 +2,15 @@ package opencode
 
 import (
 	"database/sql"
+	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
 
 	_ "modernc.org/sqlite"
+
+	"github.com/RHamers/claudenator/internal/session"
 )
 
 type fixtureSession struct {
@@ -147,6 +151,64 @@ func TestListReturnsErrorWhenDBFileMissing(t *testing.T) {
 	_, err := New(filepath.Join(t.TempDir(), "does-not-exist.db"), t.TempDir()).List()
 	if err == nil {
 		t.Fatalf("expected an error, not a panic, for a missing database file")
+	}
+}
+
+func TestResumeArgvPlainResume(t *testing.T) {
+	p := New("", "")
+	got := p.ResumeArgv(session.Session{ID: "ses_1"}, false, "")
+	want := []string{"opencode", "--session", "ses_1"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("ResumeArgv = %v, want %v", got, want)
+	}
+}
+
+func TestResumeArgvForkReturnsNilRegardlessOfName(t *testing.T) {
+	p := New("", "")
+	if got := p.ResumeArgv(session.Session{ID: "ses_1"}, true, "my-fork"); got != nil {
+		t.Fatalf("ResumeArgv(fork=true) = %v, want nil (fork unsupported)", got)
+	}
+}
+
+func TestPrunePrunesFilesOlderThanMaxAge(t *testing.T) {
+	trashDir := t.TempDir()
+	oldPath := filepath.Join(trashDir, "old.json")
+	recentPath := filepath.Join(trashDir, "recent.json")
+	os.WriteFile(oldPath, []byte("{}"), 0o644)
+	os.WriteFile(recentPath, []byte("{}"), 0o644)
+	old := time.Now().Add(-31 * 24 * time.Hour)
+	os.Chtimes(oldPath, old, old)
+
+	p := New("", trashDir)
+	if err := p.Prune(30*24*time.Hour, time.Now()); err != nil {
+		t.Fatalf("Prune: %v", err)
+	}
+	if _, err := os.Stat(oldPath); !os.IsNotExist(err) {
+		t.Fatalf("expected old trash file pruned")
+	}
+	if _, err := os.Stat(recentPath); err != nil {
+		t.Fatalf("expected recent trash file kept: %v", err)
+	}
+}
+
+func TestLatestSessionByDirAndTitlePicksNewestMatch(t *testing.T) {
+	dbPath := newFixtureDB(t, []fixtureSession{
+		{id: "ses_old", directory: "/proj", title: "Fix bug", timeUpdated: 100},
+		{id: "ses_new", directory: "/proj", title: "Fix bug", timeUpdated: 200},
+		{id: "ses_other_dir", directory: "/other", title: "Fix bug", timeUpdated: 300},
+	}, nil)
+	db, err := sql.Open("sqlite", "file:"+dbPath+"?mode=ro")
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	defer db.Close()
+
+	got, err := latestSessionByDirAndTitle(db, "/proj", "Fix bug")
+	if err != nil {
+		t.Fatalf("latestSessionByDirAndTitle: %v", err)
+	}
+	if got.ID != "ses_new" {
+		t.Fatalf("expected ses_new (newest match in /proj), got %q", got.ID)
 	}
 }
 
