@@ -169,3 +169,14 @@ func (p *Provider) ResumeArgv(s session.Session, fork bool, name string) []strin
 func (p *Provider) Delete(s session.Session) error {
 	return p.Trash.Move(s)
 }
+
+func (p *Provider) Restore(s session.Session) (session.Session, error) {
+	if err := p.Trash.Restore(s.ID); err != nil {
+		return session.Session{}, err
+	}
+	return s, nil
+}
+
+func (p *Provider) Prune(maxAge time.Duration, now time.Time) error {
+	return p.Trash.Prune(maxAge, now)
+}

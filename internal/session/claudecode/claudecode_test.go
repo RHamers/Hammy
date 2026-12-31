@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/RHamers/claudenator/internal/session"
 	"github.com/RHamers/claudenator/internal/trash"
@@ -186,5 +187,51 @@ func TestDeleteMovesFileToTrash(t *testing.T) {
 	}
 	if _, err := os.Stat(trash.TrashPath(trashDir, sessions[0].ID)); err != nil {
 		t.Fatalf("expected file in trash: %v", err)
+	}
+}
+
+func TestRestoreReturnsSessionUnchangedAfterRestoringFile(t *testing.T) {
+	root := t.TempDir()
+	projDir := filepath.Join(root, "-home-user-proj")
+	os.MkdirAll(projDir, 0o755)
+	srcPath := filepath.Join(projDir, "88888888-8888-8888-8888-888888888888.jsonl")
+	os.WriteFile(srcPath, []byte(`{"type":"system","cwd":"/home/user/proj","sessionId":"88888888-8888-8888-8888-888888888888","timestamp":"2026-10-01T10:00:00Z"}`), 0o644)
+
+	trashDir := t.TempDir()
+	p := New(root, trash.Store{Dir: trashDir})
+	sessions, _ := p.List()
+	orig := sessions[0]
+
+	if err := p.Delete(orig); err != nil {
+		t.Fatalf("Delete: %v", err)
+	}
+
+	restored, err := p.Restore(orig)
+	if err != nil {
+		t.Fatalf("Restore: %v", err)
+	}
+	if !reflect.DeepEqual(restored, orig) {
+		t.Fatalf("Restore = %+v, want unchanged %+v", restored, orig)
+	}
+	if _, err := os.Stat(srcPath); err != nil {
+		t.Fatalf("expected file restored to original path: %v", err)
+	}
+}
+
+func TestPruneForwardsToTrashStore(t *testing.T) {
+	trashDir := t.TempDir()
+	p := New("", trash.Store{Dir: trashDir})
+	sess := session.Session{ID: "old", FilePath: filepath.Join(t.TempDir(), "old.jsonl")}
+	os.WriteFile(sess.FilePath, []byte("{}"), 0o644)
+	if err := p.Trash.Move(sess); err != nil {
+		t.Fatalf("Move: %v", err)
+	}
+
+	future := time.Now().Add(31 * 24 * time.Hour)
+	if err := p.Prune(30*24*time.Hour, future); err != nil {
+		t.Fatalf("Prune: %v", err)
+	}
+	if _, err := os.Stat(trash.TrashPath(trashDir, "old")); !os.IsNotExist(err) {
+		t.Fatalf("expected pruned file gone")
 	}
 }

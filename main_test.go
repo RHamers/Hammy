@@ -15,7 +15,8 @@ func (p fakeAggregateProvider) List() ([]session.Session, error) { return p.sess
 func (p fakeAggregateProvider) ResumeArgv(s session.Session, fork bool, name string) []string {
 	return []string{"claude", "--resume", s.ID}
 }
-func (p fakeAggregateProvider) Delete(s session.Session) error { return nil }
+func (p fakeAggregateProvider) Delete(s session.Session) error                     { return nil }
+func (p fakeAggregateProvider) Restore(s session.Session) (session.Session, error) { return s, nil }
 
 func TestAggregateSessionsMergesProviders(t *testing.T) {
 	providers := map[string]session.Provider{

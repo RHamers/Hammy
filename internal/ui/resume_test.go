@@ -23,7 +23,8 @@ func (stubProvider) ResumeArgv(s session.Session, fork bool, name string) []stri
 	}
 	return argv
 }
-func (stubProvider) Delete(s session.Session) error { return nil }
+func (stubProvider) Delete(s session.Session) error                     { return nil }
+func (stubProvider) Restore(s session.Session) (session.Session, error) { return s, nil }
 
 func newResumeTestModel(t *testing.T, findRunning func(string) (int, bool)) Model {
 	t.Helper()

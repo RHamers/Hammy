@@ -20,7 +20,8 @@ func (fakeProvider) ResumeArgv(s session.Session, fork bool, name string) []stri
 	}
 	return argv
 }
-func (fakeProvider) Delete(s session.Session) error { return nil }
+func (fakeProvider) Delete(s session.Session) error                     { return nil }
+func (fakeProvider) Restore(s session.Session) (session.Session, error) { return s, nil }
 
 func TestPrepareNoConflict(t *testing.T) {
 	s := session.Session{ID: "abc", Dir: t.TempDir()}
