@@ -1,0 +1,11 @@
+name: Backlog
+default_column: to-do
+columns:
+    - name: To Do
+      dir: to-do
+    - name: In Progress
+      dir: in-progress
+    - name: Done
+      dir: done
+    - name: Blocked
+      dir: blocked
