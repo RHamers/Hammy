@@ -1,5 +1,8 @@
 # Hammy
 
+*Captain Hammy, a pirate hog who never takes the wheel himself — he barks
+orders at his crew of henchmen and keeps every ship on course.*
+
 A terminal UI for managing [Claude Code](https://claude.com/claude-code) and
 [OpenCode](https://opencode.ai) sessions across every project directory on
 your machine — list them, resume one, start a fresh one in a directory you
@@ -7,7 +10,11 @@ pick, and clean up the ones you don't need anymore. A "Tool" column (`CC` /
 `OC`) shows which tool each row belongs to when both are present.
 
 This repo is the home of Hammy's CLI, in `cli/`; more components may join it
-as a monorepo over time.
+as a monorepo over time. Hammy today is that session TUI; it's evolving into
+a coordinator that hands tasks off to whichever AI coding harness fits the
+job and picks the work back up once it's done — see
+`docs/superpowers/specs/2027-01-01-meta-harness-direction.md` for where
+that's headed.
 
 Neither tool's own resume command sees sessions outside the current working
 directory (Claude Code's `--resume`/`/resume` is scoped to the current
