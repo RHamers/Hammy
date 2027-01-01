@@ -77,9 +77,12 @@ claudenator.
 - `enter` opens the tool picker (Claude Code or OpenCode), then launches a
   new session in whatever directory is currently being viewed.
 - `H` starts a new session seeded from a handover file. It lists any
-  `.claudenator/handovers/*.md` files in the directory being viewed; pick one
-  (or `(none)`), then pick a tool, then type an opening line — the session
-  launches with that line plus a reference to the file.
+  `.claudenator/handovers/*.md` files in the directory being viewed, with a
+  live preview of whichever file is highlighted; pick one (or `(none)`),
+  then pick a tool, then type an opening line — the session launches with
+  that line plus a reference to the file. If a file was picked, the
+  compose-prompt screen shows its content beside the prompt; `pgup`/`pgdn`
+  scrolls that preview.
 - `esc` cancels back to the session list.
 
 Handover files are written by the `handover` skill to

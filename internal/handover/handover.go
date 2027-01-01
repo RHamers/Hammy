@@ -52,3 +52,13 @@ func List(dir string) ([]string, error) {
 	}
 	return paths, nil
 }
+
+// Read returns the contents of the handover file at relPath, relative to
+// dir. relPath has the same shape List returns.
+func Read(dir, relPath string) (string, error) {
+	data, err := os.ReadFile(filepath.Join(dir, relPath))
+	if err != nil {
+		return "", err
+	}
+	return string(data), nil
+}

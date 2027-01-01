@@ -48,3 +48,28 @@ func TestListReturnsMdFilesMostRecentFirst(t *testing.T) {
 		t.Fatalf("got %v, want %v", got, want)
 	}
 }
+
+func TestReadReturnsFileContents(t *testing.T) {
+	dir := t.TempDir()
+	hdir := filepath.Join(dir, ".claudenator", "handovers")
+	if err := os.MkdirAll(hdir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(hdir, "a.md"), []byte("# hello\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got, err := handover.Read(dir, filepath.Join(".claudenator", "handovers", "a.md"))
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if got != "# hello\n" {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestReadReturnsErrorForMissingFile(t *testing.T) {
+	_, err := handover.Read(t.TempDir(), filepath.Join(".claudenator", "handovers", "missing.md"))
+	if err == nil {
+		t.Fatal("expected an error for a missing file")
+	}
+}

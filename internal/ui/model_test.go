@@ -174,6 +174,45 @@ func TestRowsForShowsFirstMessageSummaryTruncated(t *testing.T) {
 	}
 }
 
+func TestNewModelDefaultsToAnEightyByTwentyFourLayout(t *testing.T) {
+	m := newTestModel()
+	_, wantPreview := browserLayout(defaultTermHeight)
+	if m.preview.Width != defaultTermWidth {
+		t.Fatalf("expected default preview width %d, got %d", defaultTermWidth, m.preview.Width)
+	}
+	if m.preview.Height != wantPreview {
+		t.Fatalf("expected default preview height %d, got %d", wantPreview, m.preview.Height)
+	}
+}
+
+func TestWindowSizeMsgResizesTableAndPreview(t *testing.T) {
+	m := newTestModel()
+	// table.Model.Height() subtracts a constant header-row count from
+	// whatever SetHeight was given, so compare the *change* in table
+	// height against the change browserLayout itself reports, rather
+	// than reproducing that header-height constant here.
+	baselineTableHeight := m.table.Height()
+	baselineWantTable, _ := browserLayout(defaultTermHeight)
+
+	updated, _ := m.Update(tea.WindowSizeMsg{Width: 100, Height: 40})
+	m = updated.(Model)
+	if m.width != 100 || m.height != 40 {
+		t.Fatalf("expected width/height (100, 40), got (%d, %d)", m.width, m.height)
+	}
+	if m.preview.Width != 100 {
+		t.Fatalf("expected preview width 100, got %d", m.preview.Width)
+	}
+	wantTable, wantPreview := browserLayout(40)
+	if m.preview.Height != wantPreview {
+		t.Fatalf("expected preview height %d, got %d", wantPreview, m.preview.Height)
+	}
+	gotDelta := m.table.Height() - baselineTableHeight
+	wantDelta := wantTable - baselineWantTable
+	if gotDelta != wantDelta {
+		t.Fatalf("expected table height to grow by %d, grew by %d", wantDelta, gotDelta)
+	}
+}
+
 func TestNavigationOnEmptyListDoesNotPanic(t *testing.T) {
 	providers := map[string]session.Provider{}
 	findRunning := func(session.Session) (int, bool) { return 0, false }
