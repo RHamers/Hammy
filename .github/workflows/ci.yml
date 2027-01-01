@@ -14,12 +14,14 @@ jobs:
 
       - uses: actions/setup-go@v5
         with:
-          go-version-file: go.mod
+          go-version-file: cli/go.mod
 
       - name: Vet
+        working-directory: cli
         run: go vet ./...
 
       - name: Test
+        working-directory: cli
         run: go test ./...
 
   changes:
@@ -50,7 +52,7 @@ jobs:
             exit 0
           fi
 
-          changed="$(git diff --name-only "$base" "${{ github.sha }}" -- '*.go' 'go.mod' 'go.sum' | grep -v '_test\.go$' || true)"
+          changed="$(git diff --name-only "$base" "${{ github.sha }}" -- 'cli/**/*.go' 'cli/go.mod' 'cli/go.sum' | grep -v '_test\.go$' || true)"
           echo "Changed production files:"
           echo "${changed:-<none>}"
 
@@ -78,7 +80,7 @@ jobs:
 
       - uses: actions/setup-go@v5
         with:
-          go-version-file: go.mod
+          go-version-file: cli/go.mod
 
       - name: Build ${{ matrix.goos }}/${{ matrix.goarch }}
         env:
@@ -87,12 +89,12 @@ jobs:
           GOARCH: ${{ matrix.goarch }}
         run: |
           sha="$(git rev-parse --short HEAD)"
-          go build -trimpath -ldflags "-X main.version=$sha" -o "dist/claudenator-${{ matrix.goos }}-${{ matrix.goarch }}" .
+          go build -C cli -trimpath -ldflags "-X main.version=$sha" -o "../dist/hammy-${{ matrix.goos }}-${{ matrix.goarch }}" ./cmd/hammy
 
       - uses: actions/upload-artifact@v4
         with:
-          name: claudenator-${{ matrix.goos }}-${{ matrix.goarch }}
-          path: dist/claudenator-${{ matrix.goos }}-${{ matrix.goarch }}
+          name: hammy-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: dist/hammy-${{ matrix.goos }}-${{ matrix.goarch }}
           # 31 (not 30) so the artifact always survives a full calendar month.
           retention-days: 31
 
@@ -109,7 +111,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: dist
-          pattern: claudenator-*
+          pattern: hammy-*
           merge-multiple: true
 
       - uses: softprops/action-gh-release@v2

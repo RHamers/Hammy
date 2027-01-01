@@ -1,0 +1,44 @@
+// Package resume turns a selected session into a concrete plan for
+// replacing the current process, without performing any of the actual
+// chdir/exec side effects itself.
+package resume
+
+import (
+	"fmt"
+	"os"
+
+	"github.com/RHamers/hammy/cli/internal/session"
+)
+
+// Plan is the argv and directory to exec into, plus the PID of a
+// conflicting already-running resume process, if any (0 means no conflict).
+type Plan struct {
+	Argv        []string
+	Dir         string
+	ConflictPID int
+}
+
+// Prepare validates that s.Dir still exists and checks findRunning for a
+// process already attached to this session. It performs no side effects.
+// It returns an error if the provider produces no resume argv (for example,
+// when it does not support forking).
+func Prepare(s session.Session, provider session.Provider, findRunning func(s session.Session) (pid int, found bool), fork bool, name string) (*Plan, error) {
+	if _, err := os.Stat(s.Dir); err != nil {
+		return nil, fmt.Errorf("hammy: directory no longer exists: %s", s.Dir)
+	}
+	argv := provider.ResumeArgv(s, fork, name)
+	if len(argv) == 0 {
+		if fork {
+			return nil, fmt.Errorf("hammy: this provider does not support forking a session")
+		}
+		return nil, fmt.Errorf("hammy: provider returned no resume command")
+	}
+	plan := &Plan{Argv: argv, Dir: s.Dir}
+	if fork {
+		return plan, nil
+	}
+	if pid, found := findRunning(s); found {
+		plan.ConflictPID = pid
+	}
+	return plan, nil
+}
