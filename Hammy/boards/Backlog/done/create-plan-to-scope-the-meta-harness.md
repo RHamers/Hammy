@@ -6,5 +6,20 @@ priority: high
 
 ## Behaviour
 
+Direction doc:
+`docs/superpowers/specs/2027-01-01-meta-harness-direction.md`.
+
+Settles intent, goals/non-goals/anti-goals, and the chosen approach
+(card-based, fire-and-forget dispatch, extending the existing handover
+skill + new-session flow instead of a parallel mechanism). Explicitly
+defers the message-board/watcher mechanism and harness/model routing
+logic to their own design passes.
+
 ## Open Questions
 
+- Who/what decides the harness + model for a given task — a static rule
+  table, or a routing call to an LLM?
+- What triggers pickup of a finished dispatch — a polling watcher
+  process, a filesystem watch, something else?
+- Which harnesses get headless adapters first — likely Claude Code and
+  OpenCode, since both are already integrated into Hammy.
