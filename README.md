@@ -1,6 +1,6 @@
 # Hammy
 
-*Captain Hammy, a pirate hog who never takes the wheel himself — he barks
+*Captain Hammy, a pirate hog who never takes the wheel himself — he snorts
 orders at his crew of henchmen and keeps every ship on course.*
 
 A terminal UI for managing [Claude Code](https://claude.com/claude-code) and
